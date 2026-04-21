@@ -1,0 +1,4 @@
+Reindexing the .fa file fixed vg construct - index had been made for old .fa files.
+vg autoindex still breaks
+
+Reindexing the vcf fixed vg autoindex - not sure why? 

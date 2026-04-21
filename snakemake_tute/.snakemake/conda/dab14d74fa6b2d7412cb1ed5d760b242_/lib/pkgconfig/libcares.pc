@@ -1,0 +1,23 @@
+#***************************************************************************
+# Project        ___       __ _ _ __ ___  ___ 
+#               / __|____ / _` | '__/ _ \/ __|
+#              | (_|_____| (_| | | |  __/\__ \
+#               \___|     \__,_|_|  \___||___/
+#
+# Copyright (C) The c-ares project and its contributors
+# SPDX-License-Identifier: MIT
+prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+exec_prefix=${prefix}/bin
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: c-ares
+URL: https://c-ares.org/
+Description: asynchronous DNS lookup library
+Version: 1.34.6
+Requires: 
+Requires.private: 
+Cflags: -I${includedir}
+Cflags.private: -DCARES_STATICLIB
+Libs: -L${libdir} -lcares
+Libs.private:  -lpthread

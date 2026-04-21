@@ -1,0 +1,11 @@
+prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: kadm-client
+Description: Kerberos administration client library
+Version: 1.20.1
+Requires.private: mit-krb5-gssapi gssrpc
+Cflags: -I${includedir}
+Libs: -L${libdir} -lkadm5clnt_mit

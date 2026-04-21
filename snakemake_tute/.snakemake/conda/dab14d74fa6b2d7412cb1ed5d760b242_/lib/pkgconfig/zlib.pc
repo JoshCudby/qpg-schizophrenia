@@ -1,0 +1,13 @@
+prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+sharedlibdir=${libdir}
+includedir=${prefix}/include
+
+Name: zlib
+Description: zlib compression library
+Version: 1.2.13
+
+Requires:
+Libs: -L${libdir} -L${sharedlibdir} -lz
+Cflags: -I${includedir}

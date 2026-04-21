@@ -1,0 +1,19 @@
+#
+# Author: Lasse Collin
+#
+# This file has been put into the public domain.
+# You can do whatever you want with this file.
+#
+
+prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+exec_prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+libdir=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_/lib
+includedir=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_/include
+
+Name: liblzma
+Description: General purpose data compression library
+URL: https://tukaani.org/xz/
+Version: 5.2.6
+Cflags: -I${includedir}
+Libs: -L${libdir} -llzma
+Libs.private: -pthread -lrt  -lpthread

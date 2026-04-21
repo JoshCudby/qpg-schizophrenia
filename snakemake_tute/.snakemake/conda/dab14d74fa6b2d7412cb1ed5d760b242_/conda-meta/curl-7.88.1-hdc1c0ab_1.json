@@ -1,0 +1,47 @@
+{
+  "name": "curl",
+  "version": "7.88.1",
+  "build": "hdc1c0ab_1",
+  "build_number": 1,
+  "channel": "https://conda.anaconda.org/conda-forge/linux-64",
+  "subdir": "linux-64",
+  "fn": "curl-7.88.1-hdc1c0ab_1.conda",
+  "md5": "2016c398f234cfa354ea704c6731b5d5",
+  "url": "https://conda.anaconda.org/conda-forge/linux-64/curl-7.88.1-hdc1c0ab_1.conda",
+  "sha256": "b52a3b97e4c3d2acca8380d405da49c2fdc2f770fcbb9dd842eb6058f8476def",
+  "depends": [
+    "krb5 >=1.20.1,<1.21.0a0",
+    "libcurl 7.88.1 hdc1c0ab_1",
+    "libgcc-ng >=12",
+    "libssh2 >=1.10.0,<2.0a0",
+    "libzlib >=1.2.13,<2.0.0a0",
+    "openssl >=3.1.0,<4.0a0",
+    "zstd >=1.5.2,<1.6.0a0"
+  ],
+  "constrains": [],
+  "license": "curl",
+  "timestamp": 1679081887000,
+  "size": 88125,
+  "_requested_specs": [],
+  "package_tarball_full_path": "/nfs/users/nfs_j/jc59/.pixi/envs/conda/pkgs/curl-7.88.1-hdc1c0ab_1.conda",
+  "extracted_package_dir": "/nfs/users/nfs_j/jc59/.pixi/envs/conda/pkgs/curl-7.88.1-hdc1c0ab_1",
+  "files": [
+    "bin/curl"
+  ],
+  "paths_data": {
+    "paths_version": 1,
+    "paths": [
+      {
+        "_path": "bin/curl",
+        "path_type": "hardlink",
+        "sha256": "0892fe672c70839180fcb03499a1ba7fe72680a9a5ca3c86a5c43bdf3c557378",
+        "size_in_bytes": 228048,
+        "sha256_in_prefix": "0892fe672c70839180fcb03499a1ba7fe72680a9a5ca3c86a5c43bdf3c557378"
+      }
+    ]
+  },
+  "link": {
+    "source": "/nfs/users/nfs_j/jc59/.pixi/envs/conda/pkgs/curl-7.88.1-hdc1c0ab_1",
+    "type": 1
+  }
+}

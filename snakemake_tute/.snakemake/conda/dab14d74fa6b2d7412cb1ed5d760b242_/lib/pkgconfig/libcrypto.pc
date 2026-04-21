@@ -1,0 +1,14 @@
+# 
+prefix=/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/conda/dab14d74fa6b2d7412cb1ed5d760b242_
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include 
+enginesdir=${libdir}/engines-3
+modulesdir=${libdir}/ossl-modules
+
+Name: OpenSSL-libcrypto
+Description: OpenSSL cryptography library
+Version: 3.6.2
+Libs: -L${libdir} -lcrypto
+Libs.private: -ldl -pthread
+Cflags: -I${includedir}

@@ -1,0 +1,2 @@
+DKB_ii /lustre/scratch127/qpg/schizophrenia/data/MHC_data/GCA_900007475.2/GCA_900007475.2_DKB_ii_genomic.fna
+COX /lustre/scratch127/qpg/schizophrenia/data/MHC_data/GCA_900065935.1/GCA_900065935.1_COX_genomic.fna

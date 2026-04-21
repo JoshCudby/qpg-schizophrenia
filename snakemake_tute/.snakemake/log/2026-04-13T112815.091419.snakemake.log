@@ -1,0 +1,25 @@
+Assuming unrestricted shared filesystem usage.
+host: farm22-head1
+Building DAG of jobs...
+Using shell: /usr/local/bin/bash
+Provided cores: 1 (use --cores to define parallelism)
+Rules claiming more threads will be scaled down.
+Job stats:
+job        count
+-------  -------
+bwa_map        1
+total          1
+
+Select jobs to execute...
+Execute 1 jobs...
+[Mon Apr 13 11:28:15 2026]
+localrule bwa_map:
+    input: data/genome.fa, data/samples/A.fastq
+    output: mapped_reads/A.bam
+    jobid: 0
+    reason: Missing output files: mapped_reads/A.bam
+    resources: tmpdir=/tmp
+[Mon Apr 13 11:28:16 2026]
+Finished jobid: 0 (Rule: bwa_map)
+1 of 1 steps (100%) done
+Complete log(s): /nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/.snakemake/log/2026-04-13T112815.091419.snakemake.log
