@@ -163,6 +163,6 @@ rule alfapang:
     params:
         ref=config["reference_short_name"]
     shell:
-        "(ls -1 {REFERENCE_DIR}/*.fa | head -5 > {output.train}; "
+        "(ls -1 {REFERENCE_DIR}/*.fa > {output.train}; "
         "cat `cat {output.train}` > {output.trainfa}) 2> {log}; "
         "AlfaPang {output.trainfa} {output.out} 95 2> {log}"
