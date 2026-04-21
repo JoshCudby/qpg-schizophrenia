@@ -1,2 +1,0 @@
-RuleException in file "/nfs/users/nfs_j/jc59/schizophrenia_pilot/snakemake_tute/Snakefile", line 46:
-Not all output, log and benchmark files of rule bcftools_call contain the same wildcards. This is crucial though, in order to avoid that two or more jobs write to the same file.
