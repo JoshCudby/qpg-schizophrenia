@@ -13,3 +13,5 @@ reference_short_name:
   GRCh38
 reference_dir:
   mhc-fa
+reference_dir_with_haplotype_numbers:
+  mhc-fa-with-haplotype-numbers
