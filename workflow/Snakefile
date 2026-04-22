@@ -80,12 +80,18 @@ rule bubblefinder_snarls:
         "alfapang/alfapang.simplify.gfa"
     output:
         "bubblefinder/bubblefinder.snarls"
+    conda:
+        "environment.yaml"
     log:
         stdout="logs/bubblefinder/bubblefinder.log",
         stderr="logs/bubblefinder/bubblefinder.err"
     shell:
         "BubbleFinder snarls -g {input} -o {output} > {log.stdout} 2> {log.stderr}"
 
+
+rule neat:
+    conda:
+        "neat.yaml"
 
 # TODO: find way to simulate short reads from a mosaic of the input haplotypes
 # Or possible just shred a new genome?
