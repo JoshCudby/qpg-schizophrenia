@@ -161,3 +161,18 @@ rule vg_sim:
         l=150
     shell:
         "vg sim -n {params.n} -l {params.l} -x {input} -a > {output} 2> {log}"
+
+
+rule clean_alfapang:
+    input:
+        "alfapang/alfapang.gfa"
+    output:
+        smooth="alfapang/alfapang.smooth.gfa",
+        final="alfapang/alfapang.final.gfa",
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/alfapang/clean.log"
+    shell:
+        "(smoothxg -g {input} -r 50 -V -o {output.smooth}; "
+        "gfaffix {output.smooth} -o {output.final}) 2> {log}"

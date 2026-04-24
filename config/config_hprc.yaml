@@ -15,3 +15,10 @@ reference_dir:
   mhc-fa
 reference_dir_with_haplotype_numbers:
   mhc-fa-with-haplotype-numbers
+
+neat_config:
+  /software/qpg/schizophrenia/NEAT/neat_config_template.yml
+chr6:
+  /lustre/scratch127/qpg/schizophrenia/data/GRCh38/chr6.fa
+chr6_c4_gfa:
+  /lustre/scratch127/qpg/schizophrenia/data/C4_odgi/chr6.C4.gfa

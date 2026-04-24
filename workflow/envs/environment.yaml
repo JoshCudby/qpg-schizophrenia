@@ -11,3 +11,5 @@ dependencies:
   - bwa ~=0.7.17
   - pygments
   - pysam =0.22
+  - gfapy
+  - networkx

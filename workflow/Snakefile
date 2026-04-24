@@ -17,11 +17,19 @@ REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS = os.path.join(
 LARGE_MEM = 8192
 LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
+
 rule all:
     input:
-        "alfapang/alfapang.final.gfa",
-        "alfapang/alfapang.simplify.gfa",
-        "bubblefinder/bubblefinder.snarls",
+        # "bubblefinder/bubblefinder.snarls",
+        "qubo_matrix/qubo_data.pkl",
+        "qubo_matrix/mqlib_input.txt"
+
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
 
 
 # TODO: do a (N-1) build: pangenome for each (N-1)-size subset of the haplotypes and try to recreate the other
@@ -31,29 +39,14 @@ rule alfapang:
         trainfa="alfapang/train.fa",
         out="alfapang/alfapang.gfa"
     conda:
-        "environment.yaml"
+        "envs/environment.yaml"
     log:
         stdout="logs/alfapang/alfapang.log",
         stderr="logs/alfapang/alfapang.err"
     shell:
         "(ls -1 {REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS}/*.fa > {output.train}; "
         "cat `cat {output.train}` > {output.trainfa}) 2> {log.stderr}; "
-        "AlfaPang {output.trainfa} {output.out} 95 > {log.stdout} 2> {log.stderr}"
-
-
-rule clean_alfapang:
-    input:
-        "alfapang/alfapang.gfa"
-    output:
-        smooth="alfapang/alfapang.smooth.gfa",
-        final="alfapang/alfapang.final.gfa",
-    conda:
-        "environment.yaml"
-    log:
-        "logs/alfapang/clean.log"
-    shell:
-        "(smoothxg -g {input} -r 50 -V -o {output.smooth}; "
-        "gfaffix {output.smooth} -o {output.final}) 2> {log}"
+        "AlfaPang {output.trainfa} {output.out} 95 > {log.stdout} 2>> {log.stderr}"
 
 
 rule simplify_alfapang:
@@ -63,7 +56,7 @@ rule simplify_alfapang:
         final="alfapang/alfapang.simplify.gfa",
         og="alfapang/alfapang.simplify.og"
     conda:
-        "environment.yaml"
+        "envs/environment.yaml"
     log:
         "logs/alfapang/simplify.log"
     params:
@@ -81,18 +74,114 @@ rule bubblefinder_snarls:
     output:
         "bubblefinder/bubblefinder.snarls"
     conda:
-        "environment.yaml"
+        "envs/environment.yaml"
     log:
         stdout="logs/bubblefinder/bubblefinder.log",
         stderr="logs/bubblefinder/bubblefinder.err"
     shell:
         "BubbleFinder snarls -g {input} -o {output} > {log.stdout} 2> {log.stderr}"
 
+# The above prepares a new pangenome.
+# TODO: the following are targeting the prebuilt C4 pangenome from the odgi repo.
+# TODO: simplify/smooth the C4 pangenome??
+# Pick an approach or unify.
+
+rule chop_C4:
+    input:
+        config["chr6"]
+    output:
+        "samtools/chr6.C4.fa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/samtools/faidx.log"
+    shell:
+        "(samtools faidx {input}; "
+        "samtools faidx {input} chr6:31972046-32055647 > {output}) 2> {log}"
+
 
 rule neat:
+    input:
+        config=config["neat_config"],
+        fasta="samtools/chr6.C4.fa",
+    output:
+        config="neat/neat_config.yml",
+        fastq="neat/chr6.C4.fastq.gz",
+        bam="neat/chr6.C4_golden.bam",  
+        bami="neat/chr6.C4_golden.bam.bai",  
+        vcf="neat/chr6.C4_golden.vcf.gz", 
+        vcfi="neat/chr6.C4_golden.vcf.gz.tbi"
     conda:
-        "neat.yaml"
+        "/software/conda/users/jc59/neat/"
+    params:
+        prefix="chr6.C4"
+    log:
+        stdout="logs/neat/neat.log",
+        stderr="logs/neat/neat.err"
+    shell:
+        "(mkdir -p neat; sed -r 's+reference:.*+reference: {input.fasta}+g' {input.config} > {output.config}; "
+        "cat {output.config} > ~/schizophrenia_pilot/neat_config.yaml; "
+        "neat --no-log read-simulator -c {output.config} -o neat -p {params.prefix} > {log.stdout}) 2> {log.stderr}"
 
-# TODO: find way to simulate short reads from a mosaic of the input haplotypes
-# Or possible just shred a new genome?
-# Try using NEAT package
+
+# TODO: vg simplify deletes path info...
+rule simplify:
+    input:
+        config["chr6_c4_gfa"]
+    output:
+        v1="simplify/chr6.C4.simplify.v1.gfa",
+        gfa="simplify/chr6.C4.simplify.gfa",
+        og="simplify/chr6.C4.simplify.og"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/simplify/simplify.log"
+    params:
+        m=5,
+        P=config["reference_short_name"].lower()
+    shell:    
+        "(vg simplify -k -m {params.m} -P {params.P} {input} > {output.v1}; "
+        "odgi unchop -i {output.v1} -o {output.og}; "
+        "odgi view -g -i {output.og} > {output.gfa};) 2> {log}"
+
+
+rule minigraph_cov:
+    input:
+        fastq="neat/chr6.C4.fastq.gz",
+        gfa="simplify/chr6.C4.simplify.gfa"
+    output:
+        "minigraph_cov/chr6.C4.mapped.mg"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/minigraph_cov/minigraph_cov.log"
+    shell:
+        "minigraph -x sr --cov {input.gfa} {input.fastq} > {output} 2> {log}"
+
+
+rule tag_gfa:
+    input:
+        "minigraph_cov/chr6.C4.mapped.mg"
+    output:
+        "minigraph_cov/chr6.C4.tagged.gfa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/minigraph_cov/tag_gfa.log"
+    script:
+        "scripts/tag_gfa_mg.py" 
+ 
+
+rule build_qubo_matrix:
+    input:
+        "minigraph_cov/chr6.C4.tagged.gfa"
+    output:
+        pickle="qubo_matrix/qubo_data.pkl",
+        mqlib="qubo_matrix/mqlib_input.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/qubo_matrix/qubo_matrix.log",
+        stder="logs/qubo_matrix/qubo_matrix.err"
+    script:
+        "scripts/build_diploid_qubo_matrix.py"    

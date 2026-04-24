@@ -1,0 +1,142 @@
+import numpy as np
+from itertools import product
+import pickle
+import sys
+import gfapy
+import networkx as nx
+
+# TODO: set coverage as config in snakefile and write it to neat config and read it here
+def estimate_copy_numbers(gfa: gfapy.Gfa):
+    return [int(segment_line.get("SC")/30 + 0.8) for segment_line in gfa.segments]
+
+
+def oriented_graph_with_copy_numbers(filename):
+    """Reads a .gfa file into an oriented graph, where each node has a positive and negative version.
+
+    Args:
+        filename (str): filepath to read.
+
+    Returns:
+        nx.Graph: corresponding oriented graph.
+    """
+    gfa = gfapy.Gfa.from_file(filename, vlevel=0)
+    copy_numbers = estimate_copy_numbers(gfa)
+    
+    graph = nx.DiGraph()
+    for index, segment_line in enumerate(gfa.segments):
+        graph.add_node(f'{segment_line.name}_+', weight=copy_numbers[index])
+        graph.add_node(f'{segment_line.name}_-', weight=copy_numbers[index])
+    for edge_line in gfa.edges:
+        v1 = edge_line.sid1
+        v2 = edge_line.sid2
+        graph.add_edges_from([
+            (f'{v1.name}_{v1.orient}', f'{v2.name}_{v2.orient}'),
+        ])
+        v1.invert()
+        v2.invert()
+        graph.add_edges_from([
+            (f'{v2.name}_{v2.orient}', f'{v1.name}_{v1.orient}'),
+        ])
+    return graph
+
+
+def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, int]:
+    """Constructs the QUBO matrix corresponding to a graph. Also returns the offset of the model, the max time and the number of nodes.
+
+    Args:
+        graph (nx.DiGraph): the node-weighted graph describing the problem.
+        alpha (float, optional): the proportion of extra time allowed to paths over the maximum weight.
+
+    Returns:
+        tuple[np.ndarray, float, int, int]: qubo_matrix, offset, T_max, V
+    """    
+    nodes = list(graph.nodes)
+    V = int(len(nodes) / 2)
+    total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
+    
+    T = int(total_weight / 2)
+
+    # Penalty Values
+    lambda_t = 10
+    lambda_g = 5
+    lambda_w = 1
+
+    Q = np.zeros((2, T, V, 2, 2, T, V, 2), dtype=np.int8)
+    offset = 0
+    
+    # One node at a time constraints
+    Q_walk_prime = np.ones((V, 2, V, 2), dtype=np.int8)
+    for i, sigma in product(range(V), range(2)):
+        Q_walk_prime[i, sigma, i, sigma] = -1
+    Q_walk_prime *= lambda_t
+
+    for X, t in product(range(2), range(T)):
+        Q[X, t, :, :, X, t, :, :] += Q_walk_prime
+    offset += 2 * T * lambda_t    
+    
+    # Traverse graph edges constraints
+    Q_graph_prime = np.zeros((V, 2, V, 2), dtype=np.int8)
+    for i, sigma, j, tau in product(range(V), range(2), range(V), range(2)):
+        if (nodes[2 * i + sigma], nodes[2 * j + tau]) in graph.edges:
+            Q_graph_prime[i, sigma, j, tau] = -1 
+    Q_graph_prime *= lambda_g
+
+    for X, t in product(range(2), range(T - 1)):
+        Q[X, t, :, :, X, t + 1, :, :] += Q_graph_prime
+    offset += 2 * (T-1) * lambda_g
+                
+    # Number of visits constraints
+    for i in range(V):
+        Q_weight_prime = np.ones((2, T, 2, 2, T, 2), dtype=np.int8)
+        for X, t, sigma in product(range(2), range(T), range(2)):
+            Q_weight_prime[X, t, sigma, X, t, sigma] -= int(2 * graph.nodes[nodes[2 * i]]["weight"])
+
+        Q[:, :, i, :, :, :, i, :] += Q_weight_prime * lambda_w
+    offset += lambda_w * int(sum(graph.nodes[nodes[2 * i]]["weight"] ** 2 for i in range(V)))   
+        
+    Q = Q.reshape((2 * T * V * 2), (2 * T * V * 2))
+    Q = 0.5 * (Q + Q.T) 
+    return Q, offset, T, V
+
+
+sys.stdout = open(snakemake.log[0], "w")
+sys.stderr = open(snakemake.log[1], "w")
+print('Starting build_diploid_qubo_matrix.py')
+sys.stderr.write('Starting build_diploid_qubo_matrix.py')
+
+filepath = snakemake.input[0]
+
+# copy_numbers = estimate_copy_numbers(filepath)
+print('Building graph')
+graph = oriented_graph_with_copy_numbers(filepath)
+print('Building QUBO data')
+Q, offset, T, V = qubo_matrix_from_graph(graph)
+
+print('Saving data')
+to_save = {
+    'Q': Q.tolist(),
+    'offset': offset,
+    'T_max': T,
+    'V': V,
+    'graph': graph
+}
+with open(snakemake.output[0], 'wb') as file:
+    pickle.dump(to_save, file)
+
+
+print('Writing to MQLib format')
+
+ut_qubo_matrix = np.triu(Q)
+non_zero = np.nonzero(ut_qubo_matrix)
+non_zero_count = int(non_zero[0].shape[0])
+
+with open(snakemake.output[1], 'w') as f:
+    f.write(f'{Q.shape[0]} {non_zero_count}\n')
+    to_write = ''
+    for i in range(len(non_zero[0])):
+        to_write += f'{non_zero[0][i] + 1} {non_zero[1][i] + 1} {-Q[non_zero[0][i], non_zero[1][i]]} \n'
+        if i % 500 == 0:
+            f.write(to_write)
+            to_write = ''
+
+    f.write(to_write)

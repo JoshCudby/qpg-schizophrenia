@@ -2,3 +2,6 @@ Reindexing the .fa file fixed vg construct - index had been made for old .fa fil
 vg autoindex still breaks
 
 Reindexing the vcf fixed vg autoindex - not sure why? 
+
+
+snakemake --sdm conda  --configfile ./config/config_hprc.yaml -c 16 -d $SCHIZOPHRENIA/hprc_pipeline/ -p

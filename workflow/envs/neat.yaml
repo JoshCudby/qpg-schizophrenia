@@ -1,6 +1,14 @@
+name: neat
+
 channels:
   - conda-forge
   - bioconda
+
 dependencies:
   - snakemake-minimal >=9.7.1
-  - neat >= 4.6
+  - python==3.11.*
+  - pip
+  - bcftools==1.22*
+  - neat>=4.6
+  - pip:
+    - poetry==2.2.*
