@@ -1,0 +1,70 @@
+import numpy as np
+import networkx as nx
+import pickle
+import sys
+import re
+
+sys.stdout = open(snakemake.log[0], "w")
+sys.stderr = open(snakemake.log[1], "w")
+
+def sample_list_to_paths(sample_list: np.ndarray) -> list[list[tuple[int, str]]]:
+    sample_array = sample_list.reshape((2, T, V, 2))
+    paths_raw = [sample_array[0, :, :, :], sample_array[1, :, :, :]]
+    paths = []
+    for path in paths_raw:
+        nz = np.nonzero(path == 1)
+        nodes = list(graph.nodes)
+        paths.append([
+            (int(nz[0][i]), nodes[nz[1][i] * 2 + nz[2][i]]) for i in range(nz[0].shape[0])
+        ])
+    return paths
+
+
+def parse_mqlib_solution(mqlib_output):
+    with open(mqlib_output, 'r') as f:
+        out = f.readlines()
+    solution = out[3].split()
+    solution = np.array([int(x) for x in solution])
+    solution_energy = float(out[0].split(',')[3])
+    energy = offset - solution_energy
+    return sample_list_to_paths(solution), energy
+
+
+def count_vists(paths):
+    node_dict = {node: 0 for node in list(graph.nodes)}
+    for path in paths:
+        for step in path:
+            node_dict[step[1]] += 1
+    node_names = set(sorted([re.match(r'([a-zA-Z0-9]+)_[+-]', node).group(1) for node in list(graph.nodes)]))
+    combined_node_dict = {node: node_dict[node + '_+'] + node_dict[node + '_-'] for node in node_names}
+    print('Node &\tExpected &\tActual\\\\\n')
+    for node in sorted(list(node_names)):
+        print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_node_dict[node]}\\\\\n')
+
+
+with open(snakemake.input[0], 'rb') as f:
+    data = pickle.load(f)
+    
+graph = data["graph"]
+offset = data["offset"]
+T = data["T"]
+V = data["V"]
+print(offset, T, V)
+
+if snakemake.params[0] == "mqlib":
+    paths, energy = parse_mqlib_solution(snakemake.input[1])
+else:
+    raise Exception('Unknown solver')
+
+print(f'Energy: {energy}\n')
+count_vists(paths)
+
+with open(snakemake.output[0], 'w') as f:    
+    for path in paths:
+        for step in path:
+            f.write(str(step) + ', ')
+        f.write('\n')
+    f.write('\n')
+    
+        
+        

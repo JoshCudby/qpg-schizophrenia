@@ -25,7 +25,7 @@ rule all:
     input:
         # "bubblefinder/bubblefinder.snarls",
         "qubo_matrix/qubo_data.pkl",
-        "qubo_matrix/mqlib_input.txt"
+        "evaluate/mqlib_eval_seq_0.txt"
 
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
@@ -184,4 +184,86 @@ rule build_qubo_matrix:
         stdout="logs/qubo_matrix/qubo_matrix.log",
         stder="logs/qubo_matrix/qubo_matrix.err"
     script:
-        "scripts/build_diploid_qubo_matrix.py"    
+        "scripts/build_diploid_qubo_matrix.py"
+
+
+# TODO: time limits
+rule solve_mqlib:
+    input:
+        "qubo_matrix/mqlib_input.txt"
+    output:
+        "mqlib/mqlib_solution.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/mqlib/mqlib.log"
+    shell:
+        "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r 10 -ps > {output} 2> {log}"
+
+
+rule parse_solution:
+    input:
+        "qubo_matrix/qubo_data.pkl",
+        "mqlib/mqlib_solution.txt"
+    output:
+        "mqlib/mqlib_parsed.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/mqlib/parse.log",
+        stder="logs/mqlib/parse.err"
+    params:
+        "mqlib"
+    script:
+        "scripts/parse_solution.py"
+
+
+rule paths_to_seqs:
+    input:
+        "minigraph_cov/chr6.C4.tagged.gfa",
+        "mqlib/mqlib_parsed.txt",
+    output:
+        "mqlib/mqlib_seq_0.txt",
+        "mqlib/mqlib_seq_1.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/mqlib/paths2seqs.log",
+        stder="logs/mqlib/paths2seqs.err"
+    params:
+        "mqlib"
+    script:
+        "scripts/paths2seqs.py"
+
+
+rule consensus:
+    input:
+        seq0="mqlib/mqlib_seq_0.txt",
+        seq1="mqlib/mqlib_seq_1.txt",
+        fastq="neat/chr6.C4.fastq.gz"
+    output:
+        bam0="evaluate/mqlib_seq_0.bam",
+        cons0="evaluate/mqlib_cons_0.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/evaluate/consensus.log"
+    shell:
+        "(minimap2 -x lr:hq -a {input.seq0} {input.fastq} | samtools sort -o {output.bam0}; "
+        "samtools consensus -C0 {output.bam0} -o {output.cons0}) 2> {log}"
+
+
+rule stats:
+    input:
+        seq0="mqlib/mqlib_seq_0.txt",
+        cons0="evaluate/mqlib_cons_0.txt",
+        truth="samtools/chr6.C4.fa"
+    output:
+        evalseq0="evaluate/mqlib_eval_seq_0.txt"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/evaluate/stats.log"
+    shell:
+        "candidate_stats.sh {input.truth} {input.seq0} > {output.evalseq0} 2> {log}"
+        # "candidate_stats.sh {input.truth} {input.cons0} > {output.eval0} 2> {log}"

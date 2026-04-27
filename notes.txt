@@ -5,3 +5,12 @@ Reindexing the vcf fixed vg autoindex - not sure why?
 
 
 snakemake --sdm conda  --configfile ./config/config_hprc.yaml -c 16 -d $SCHIZOPHRENIA/hprc_pipeline/ -p
+
+
+Not following graph nodes around 5/18/19 
+Not hitting 7,13,15 twice,
+Paths different lengths??
+
+
+TODO: solution found is all 1s -> time penalty acting in wrong direction???
+Caused by weirdness in the symmetrisation due to having int8 dtypes 

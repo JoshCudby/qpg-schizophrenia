@@ -7,7 +7,7 @@ import networkx as nx
 
 # TODO: set coverage as config in snakefile and write it to neat config and read it here
 def estimate_copy_numbers(gfa: gfapy.Gfa):
-    return [int(segment_line.get("SC")/30 + 0.8) for segment_line in gfa.segments]
+    return [int(segment_line.get("SC")/15 + 0.8) for segment_line in gfa.segments]
 
 
 def oriented_graph_with_copy_numbers(filename):
@@ -21,6 +21,7 @@ def oriented_graph_with_copy_numbers(filename):
     """
     gfa = gfapy.Gfa.from_file(filename, vlevel=0)
     copy_numbers = estimate_copy_numbers(gfa)
+    print([(gfa.segments[idx].name, copy_numbers[idx]) for idx in range(len(gfa.segments))])
     
     graph = nx.DiGraph()
     for index, segment_line in enumerate(gfa.segments):
@@ -40,6 +41,7 @@ def oriented_graph_with_copy_numbers(filename):
     return graph
 
 
+# TODO: since copy number variations possible, we almost certainly want to allow variable path lengths... i.e. virtual end nodes
 def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, int]:
     """Constructs the QUBO matrix corresponding to a graph. Also returns the offset of the model, the max time and the number of nodes.
 
@@ -54,18 +56,23 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
     
-    T = int(total_weight / 2)
+    T = int((total_weight+1) / 2)
 
     # Penalty Values
-    lambda_t = 10
+    # Chain of 1,2,2,2,2,...,2,1 nodes on, where each is a valid graph traversal to the next link in the chain
+    # #Traversals = 2+(T-2)*4+2 for T+1 times, T true traversals
+    # #TimeBreaks = T-1
+    # Score = -lambda_g * 4*(T-1) + lambda_t * (T-1) + lambda_g * T > (T-1) * (lambda_t - 4*lambda_g)
+    # So take lambda_t >= 4 lambda_g to ensure optimal solution
+    lambda_t = 20
     lambda_g = 5
     lambda_w = 1
 
-    Q = np.zeros((2, T, V, 2, 2, T, V, 2), dtype=np.int8)
+    Q = np.zeros((2, T, V, 2, 2, T, V, 2))
     offset = 0
     
     # One node at a time constraints
-    Q_walk_prime = np.ones((V, 2, V, 2), dtype=np.int8)
+    Q_walk_prime = np.ones((V, 2, V, 2))
     for i, sigma in product(range(V), range(2)):
         Q_walk_prime[i, sigma, i, sigma] = -1
     Q_walk_prime *= lambda_t
@@ -75,10 +82,13 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * T * lambda_t    
     
     # Traverse graph edges constraints
-    Q_graph_prime = np.zeros((V, 2, V, 2), dtype=np.int8)
-    for i, sigma, j, tau in product(range(V), range(2), range(V), range(2)):
-        if (nodes[2 * i + sigma], nodes[2 * j + tau]) in graph.edges:
-            Q_graph_prime[i, sigma, j, tau] = -1 
+    Q_graph_prime = np.zeros((V, 2, V, 2))
+    for (node1, node2) in graph.edges:
+        node1idx = nodes.index(node1)
+        i, sigma = node1idx // 2, node1idx % 2
+        node2idx = nodes.index(node2)
+        j, tau = node2idx // 2, node2idx % 2
+        Q_graph_prime[i, sigma, j, tau] = -1 
     Q_graph_prime *= lambda_g
 
     for X, t in product(range(2), range(T - 1)):
@@ -87,14 +97,15 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
                 
     # Number of visits constraints
     for i in range(V):
-        Q_weight_prime = np.ones((2, T, 2, 2, T, 2), dtype=np.int8)
+        weight = graph.nodes[nodes[2 * i]]["weight"]
+        Q_weight_prime = np.ones((2, T, 2, 2, T, 2))
         for X, t, sigma in product(range(2), range(T), range(2)):
-            Q_weight_prime[X, t, sigma, X, t, sigma] -= int(2 * graph.nodes[nodes[2 * i]]["weight"])
-
+            Q_weight_prime[X, t, sigma, X, t, sigma] -= 2 * weight
+        # TODO: add a log(len(node)+1) multiplier term here?
         Q[:, :, i, :, :, :, i, :] += Q_weight_prime * lambda_w
     offset += lambda_w * int(sum(graph.nodes[nodes[2 * i]]["weight"] ** 2 for i in range(V)))   
         
-    Q = Q.reshape((2 * T * V * 2), (2 * T * V * 2))
+    Q = Q.reshape((2 * T * V * 2, 2 * T * V * 2))
     Q = 0.5 * (Q + Q.T) 
     return Q, offset, T, V
 
@@ -116,10 +127,12 @@ print('Saving data')
 to_save = {
     'Q': Q.tolist(),
     'offset': offset,
-    'T_max': T,
+    'T': T,
     'V': V,
     'graph': graph
 }
+print(f'Offset: {offset}')
+print(f'T: {T}, V: {V}')
 with open(snakemake.output[0], 'wb') as file:
     pickle.dump(to_save, file)
 
