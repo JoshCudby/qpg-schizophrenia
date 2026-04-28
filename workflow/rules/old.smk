@@ -176,3 +176,57 @@ rule clean_alfapang:
     shell:
         "(smoothxg -g {input} -r 50 -V -o {output.smooth}; "
         "gfaffix {output.smooth} -o {output.final}) 2> {log}"
+
+
+# TODO: do a (N-1) build: pangenome for each (N-1)-size subset of the haplotypes and try to recreate the other
+rule alfapang:
+    output:
+        train="alfapang/train.txt",
+        trainfa="alfapang/train.fa",
+        out="alfapang/alfapang.gfa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/alfapang/alfapang.log",
+        stderr="logs/alfapang/alfapang.err"
+    shell:
+        "(ls -1 {REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS}/*.fa > {output.train}; "
+        "cat `cat {output.train}` > {output.trainfa}) 2> {log.stderr}; "
+        "AlfaPang {output.trainfa} {output.out} 95 > {log.stdout} 2>> {log.stderr}"
+
+
+rule simplify_alfapang:
+    input:
+        "alfapang/alfapang.gfa"
+    output:
+        final="alfapang/alfapang.simplify.gfa",
+        og="alfapang/alfapang.simplify.og"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/alfapang/simplify.log"
+    params:
+        m=5,
+        P=config["reference_short_name"]
+    shell:    
+        "(vg simplify -m {params.m} -P {params.P} {input} > {output.final}; "
+        "odgi unchop -i {output.final} -o {output.og}; "
+        "odgi view -g -i {output.og} > {output.final};) 2> {log}"
+
+
+rule bubblefinder_snarls:
+    input:
+        "alfapang/alfapang.simplify.gfa"
+    output:
+        "bubblefinder/bubblefinder.snarls"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/bubblefinder/bubblefinder.log",
+        stderr="logs/bubblefinder/bubblefinder.err"
+    shell:
+        "BubbleFinder snarls -g {input} -o {output} > {log.stdout} 2> {log.stderr}"
+
+# The above prepares a new pangenome.
+# TODO: the following are targeting the prebuilt C4 pangenome from the odgi repo.
+# Pick an approach or unify.

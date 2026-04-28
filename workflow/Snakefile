@@ -1,7 +1,7 @@
 import os
 
 # TODO: only fallback to this if one not provided?
-# configfile: "./config.yaml"
+# configfile: "./config_hprc.yaml"
 
 REFERENCE = os.path.join(
     config["scratch"],
@@ -24,67 +24,17 @@ LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_
 rule all:
     input:
         # "bubblefinder/bubblefinder.snarls",
-        "qubo_matrix/qubo_data.pkl",
-        "evaluate/mqlib_eval_seq_0.txt"
+        "evaluate/mqlib_eval_seq_0.txt",
+        "evaluate/mqlib_eval_seq_1.txt",
+        "evaluate/mqlib_eval_cons_0.txt",
+        "evaluate/mqlib_eval_cons_1.txt"
 
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
 
 
-# TODO: do a (N-1) build: pangenome for each (N-1)-size subset of the haplotypes and try to recreate the other
-rule alfapang:
-    output:
-        train="alfapang/train.txt",
-        trainfa="alfapang/train.fa",
-        out="alfapang/alfapang.gfa"
-    conda:
-        "envs/environment.yaml"
-    log:
-        stdout="logs/alfapang/alfapang.log",
-        stderr="logs/alfapang/alfapang.err"
-    shell:
-        "(ls -1 {REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS}/*.fa > {output.train}; "
-        "cat `cat {output.train}` > {output.trainfa}) 2> {log.stderr}; "
-        "AlfaPang {output.trainfa} {output.out} 95 > {log.stdout} 2>> {log.stderr}"
 
-
-rule simplify_alfapang:
-    input:
-        "alfapang/alfapang.gfa"
-    output:
-        final="alfapang/alfapang.simplify.gfa",
-        og="alfapang/alfapang.simplify.og"
-    conda:
-        "envs/environment.yaml"
-    log:
-        "logs/alfapang/simplify.log"
-    params:
-        m=5,
-        P=config["reference_short_name"]
-    shell:    
-        "(vg simplify -m {params.m} -P {params.P} {input} > {output.final}; "
-        "odgi unchop -i {output.final} -o {output.og}; "
-        "odgi view -g -i {output.og} > {output.final};) 2> {log}"
-
-
-rule bubblefinder_snarls:
-    input:
-        "alfapang/alfapang.simplify.gfa"
-    output:
-        "bubblefinder/bubblefinder.snarls"
-    conda:
-        "envs/environment.yaml"
-    log:
-        stdout="logs/bubblefinder/bubblefinder.log",
-        stderr="logs/bubblefinder/bubblefinder.err"
-    shell:
-        "BubbleFinder snarls -g {input} -o {output} > {log.stdout} 2> {log.stderr}"
-
-# The above prepares a new pangenome.
-# TODO: the following are targeting the prebuilt C4 pangenome from the odgi repo.
-# TODO: simplify/smooth the C4 pangenome??
-# Pick an approach or unify.
 
 rule chop_C4:
     input:
@@ -114,13 +64,14 @@ rule neat:
     conda:
         "/software/conda/users/jc59/neat/"
     params:
-        prefix="chr6.C4"
+        prefix="chr6.C4",
+        coverage=config["coverage"]
     log:
         stdout="logs/neat/neat.log",
         stderr="logs/neat/neat.err"
     shell:
-        "(mkdir -p neat; sed -r 's+reference:.*+reference: {input.fasta}+g' {input.config} > {output.config}; "
-        "cat {output.config} > ~/schizophrenia_pilot/neat_config.yaml; "
+        "(mkdir -p neat; "
+        "sed -e 's+reference:.*+reference: {input.fasta}+g' -e 's+coverage:.*+coverage: {params.coverage}+g' {input.config} > {output.config}; "
         "neat --no-log read-simulator -c {output.config} -o neat -p {params.prefix} > {log.stdout}) 2> {log.stderr}"
 
 
@@ -183,6 +134,8 @@ rule build_qubo_matrix:
     log:
         stdout="logs/qubo_matrix/qubo_matrix.log",
         stder="logs/qubo_matrix/qubo_matrix.err"
+    params:
+        config["coverage"]
     script:
         "scripts/build_diploid_qubo_matrix.py"
 
@@ -197,23 +150,25 @@ rule solve_mqlib:
         "envs/environment.yaml"
     log:
         "logs/mqlib/mqlib.log"
+    params:
+        time_limit=config["mqlib_time_limit"]
     shell:
-        "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r 10 -ps > {output} 2> {log}"
+        "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r {params.time_limit} -ps > {output} 2> {log}"
 
 
 rule parse_solution:
     input:
         "qubo_matrix/qubo_data.pkl",
-        "mqlib/mqlib_solution.txt"
+        "{solver}/{solver}_solution.txt"
     output:
-        "mqlib/mqlib_parsed.txt"
+        "{solver}/{solver}_parsed.txt"
     conda:
         "envs/environment.yaml"
     log:
-        stdout="logs/mqlib/parse.log",
-        stder="logs/mqlib/parse.err"
+        stdout="logs/{solver}/parse.log",
+        stder="logs/{solver}/parse.err"
     params:
-        "mqlib"
+        solver=lambda wildcards: wildcards.solver
     script:
         "scripts/parse_solution.py"
 
@@ -221,49 +176,46 @@ rule parse_solution:
 rule paths_to_seqs:
     input:
         "minigraph_cov/chr6.C4.tagged.gfa",
-        "mqlib/mqlib_parsed.txt",
+        "{solver}/{solver}_parsed.txt",
     output:
-        "mqlib/mqlib_seq_0.txt",
-        "mqlib/mqlib_seq_1.txt"
+        "{solver}/{solver}_seq_0.txt",
+        "{solver}/{solver}_seq_1.txt"
     conda:
         "envs/environment.yaml"
     log:
-        stdout="logs/mqlib/paths2seqs.log",
-        stder="logs/mqlib/paths2seqs.err"
+        stdout="logs/{solver}/paths2seqs.log",
+        stder="logs/{solver}/paths2seqs.err"
     params:
-        "mqlib"
+        solver=lambda wildcards: wildcards.solver
     script:
         "scripts/paths2seqs.py"
 
 
 rule consensus:
     input:
-        seq0="mqlib/mqlib_seq_0.txt",
-        seq1="mqlib/mqlib_seq_1.txt",
+        seq="{solver}/{solver}_seq_{number}.txt",
         fastq="neat/chr6.C4.fastq.gz"
     output:
-        bam0="evaluate/mqlib_seq_0.bam",
-        cons0="evaluate/mqlib_cons_0.txt"
+        bam="{solver}/{solver}_seq_{number}.bam",
+        cons="{solver}/{solver}_cons_{number}.txt"
     conda:
         "envs/environment.yaml"
     log:
-        "logs/evaluate/consensus.log"
+        "logs/consensus/consensus.{solver}.{number}.log"
     shell:
-        "(minimap2 -x lr:hq -a {input.seq0} {input.fastq} | samtools sort -o {output.bam0}; "
-        "samtools consensus -C0 {output.bam0} -o {output.cons0}) 2> {log}"
+        "(minimap2 -x lr:hq -a {input.seq} {input.fastq} | samtools sort -o {output.bam}; "
+        "samtools consensus -C0 {output.bam} -o {output.cons}) 2> {log}"
 
 
 rule stats:
     input:
-        seq0="mqlib/mqlib_seq_0.txt",
-        cons0="evaluate/mqlib_cons_0.txt",
+        seq="{solver}/{solver}_{type}_{number}.txt",
         truth="samtools/chr6.C4.fa"
     output:
-        evalseq0="evaluate/mqlib_eval_seq_0.txt"
+        eval="evaluate/{solver}_eval_{type}_{number}.txt"
     conda:
         "envs/environment.yaml"
     log:
-        "logs/evaluate/stats.log"
+        "logs/evaluate/stats.{solver}.{type}.{number}.log"
     shell:
-        "candidate_stats.sh {input.truth} {input.seq0} > {output.evalseq0} 2> {log}"
-        # "candidate_stats.sh {input.truth} {input.cons0} > {output.eval0} 2> {log}"
+        "candidate_stats.sh {input.truth} {input.seq} > {output.eval} 2> {log}"

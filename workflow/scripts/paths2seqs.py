@@ -27,15 +27,18 @@ with open(snakemake.input[1], 'r') as path_file:
                 time = match.group(1)
             path.append((match.group(2), match.group(3)))
         paths.append(path)
-
 print(paths)
+
 # Build sequence
 seqs = []
 for path in paths:
     seq = ""
     for node, direction in path:
         print(node, direction)
-        gseq: str = gfa.segment(node).sequence
+        gfa_node = gfa.segment(node)
+        if gfa_node is None:
+            raise Exception(f'Could not find node {node} in .gfa')
+        gseq: str = gfa_node.sequence
         if direction == '-':
             gseq = reverse_complement(gseq)
         seq += gseq

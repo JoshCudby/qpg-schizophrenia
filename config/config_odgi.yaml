@@ -1,0 +1,29 @@
+scratch:
+  /lustre/scratch127/qpg/schizophrenia
+datadir:
+  data/HPRC_MHC
+logging:
+  /lustre/scratch127/qpg/schizophrenia/logs
+neat_config:
+  /software/qpg/schizophrenia/NEAT/neat_config_template.yml
+
+reference_dir:
+  mhc-fa
+reference_dir_with_haplotype_numbers:
+  mhc-fa-with-haplotype-numbers
+reference_name:
+  MHC-00GRCh38.fa
+reference_short_name:
+  GRCh38
+
+chr6:
+  /lustre/scratch127/qpg/schizophrenia/data/GRCh38/chr6.fa
+chr6_c4_gfa:
+  /lustre/scratch127/qpg/schizophrenia/data/C4_odgi/chr6.C4.gfa
+seqfile:
+  /lustre/scratch127/qpg/schizophrenia/data/HPRC_MHC/mhc-seqfile.txt
+
+coverage:
+  30
+mqlib_time_limit:
+  10

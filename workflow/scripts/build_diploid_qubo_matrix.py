@@ -5,9 +5,9 @@ import sys
 import gfapy
 import networkx as nx
 
-# TODO: set coverage as config in snakefile and write it to neat config and read it here
+# TODO: more robust copy number estimation?
 def estimate_copy_numbers(gfa: gfapy.Gfa):
-    return [int(segment_line.get("SC")/15 + 0.8) for segment_line in gfa.segments]
+    return [int(segment_line.get("SC") / (snakemake.params[0] / 2) + 0.8) for segment_line in gfa.segments]
 
 
 def oriented_graph_with_copy_numbers(filename):
