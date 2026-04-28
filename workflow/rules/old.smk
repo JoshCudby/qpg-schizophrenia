@@ -1,3 +1,16 @@
+REFERENCE = os.path.join(
+    config["scratch"],
+    config["datadir"],
+    config["reference_dir"],
+    config["reference_name"]
+)
+REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS = os.path.join(
+    config["scratch"],
+    config["datadir"],
+    config["reference_dir_with_haplotype_numbers"]
+)
+
+
 rule minigraph:
     input:
         seq=config["seqfile"],
@@ -230,3 +243,28 @@ rule bubblefinder_snarls:
 # The above prepares a new pangenome.
 # TODO: the following are targeting the prebuilt C4 pangenome from the odgi repo.
 # Pick an approach or unify.
+
+
+rule neat:
+    input:
+        config=config["neat_config"],
+        fasta="samtools/chr6.C4.fa",
+    output:
+        config="neat/neat_config.yml",
+        fastq="neat/chr6.C4.fastq.gz",
+        bam="neat/chr6.C4_golden.bam",  
+        bami="neat/chr6.C4_golden.bam.bai",  
+        vcf="neat/chr6.C4_golden.vcf.gz", 
+        vcfi="neat/chr6.C4_golden.vcf.gz.tbi"
+    conda:
+        "/software/conda/users/jc59/neat/"
+    params:
+        prefix="chr6.C4",
+        coverage=config["coverage"]
+    log:
+        stdout="logs/neat/neat.log",
+        stderr="logs/neat/neat.err"
+    shell:
+        "(mkdir -p neat; "
+        "sed -e 's+reference:.*+reference: {input.fasta}+g' -e 's+coverage:.*+coverage: {params.coverage}+g' {input.config} > {output.config}; "
+        "neat --no-log read-simulator -c {output.config} -o neat -p {params.prefix} > {log.stdout}) 2> {log.stderr}"

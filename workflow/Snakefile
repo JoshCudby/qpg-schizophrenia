@@ -1,19 +1,9 @@
 import os
+import re
 
 # TODO: only fallback to this if one not provided?
 # configfile: "./config_hprc.yaml"
 
-REFERENCE = os.path.join(
-    config["scratch"],
-    config["datadir"],
-    config["reference_dir"],
-    config["reference_name"]
-)
-REFERENCE_DIR_WITH_HAPLOTYPE_NUMBERS = os.path.join(
-    config["scratch"],
-    config["datadir"],
-    config["reference_dir_with_haplotype_numbers"]
-)
 LARGE_MEM = 8192
 LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
@@ -23,17 +13,44 @@ LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_
 
 rule all:
     input:
-        # "bubblefinder/bubblefinder.snarls",
-        "evaluate/mqlib_eval_seq_0.txt",
-        "evaluate/mqlib_eval_seq_1.txt",
-        "evaluate/mqlib_eval_cons_0.txt",
-        "evaluate/mqlib_eval_cons_1.txt"
+        "aggregate/aggregated.fa",
+        # "evaluate/mqlib_eval_seq_0.txt",
+        # "evaluate/mqlib_eval_seq_1.txt",
+        # "evaluate/mqlib_eval_cons_0.txt",
+        # "evaluate/mqlib_eval_cons_1.txt"
 
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
 
 
+checkpoint extract_contigs:
+    input:
+        config["chr6_c4_gfa"]
+    output:
+        directory("contigs/")
+    log:
+        stdout="logs/contigs/extract.log",
+        stder="logs/contigs/extract.err"
+    script:
+        "scripts/extract_contigs.py" 
+
+
+def aggregate_input(wildcards):
+    checkpoint_output = checkpoints.extract_contigs.get(**wildcards).output[0]
+    i = glob_wildcards(os.path.join(checkpoint_output, "{i}.fa")).i
+    pattern = f'^{config["truth_contig"]}'
+    filtered_inputs = filter(lambda contig_name: re.match(pattern, contig_name) is None, i)
+    return expand("contigs/{i}.fa", i=filtered_inputs)
+
+
+rule aggregate:
+    input:
+        aggregate_input
+    output:
+        "aggregate/aggregated.fa"
+    shell:
+        "cat {input} > {output}; "
 
 
 rule chop_C4:
@@ -48,31 +65,6 @@ rule chop_C4:
     shell:
         "(samtools faidx {input}; "
         "samtools faidx {input} chr6:31972046-32055647 > {output}) 2> {log}"
-
-
-rule neat:
-    input:
-        config=config["neat_config"],
-        fasta="samtools/chr6.C4.fa",
-    output:
-        config="neat/neat_config.yml",
-        fastq="neat/chr6.C4.fastq.gz",
-        bam="neat/chr6.C4_golden.bam",  
-        bami="neat/chr6.C4_golden.bam.bai",  
-        vcf="neat/chr6.C4_golden.vcf.gz", 
-        vcfi="neat/chr6.C4_golden.vcf.gz.tbi"
-    conda:
-        "/software/conda/users/jc59/neat/"
-    params:
-        prefix="chr6.C4",
-        coverage=config["coverage"]
-    log:
-        stdout="logs/neat/neat.log",
-        stderr="logs/neat/neat.err"
-    shell:
-        "(mkdir -p neat; "
-        "sed -e 's+reference:.*+reference: {input.fasta}+g' -e 's+coverage:.*+coverage: {params.coverage}+g' {input.config} > {output.config}; "
-        "neat --no-log read-simulator -c {output.config} -o neat -p {params.prefix} > {log.stdout}) 2> {log.stderr}"
 
 
 # TODO: vg simplify deletes path info...
