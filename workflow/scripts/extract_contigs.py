@@ -6,9 +6,6 @@ sys.stdout = open(snakemake.log[0], "w")
 sys.stderr = open(snakemake.log[1], "w")
 print('Starting extract_contigs.py')
 
-x = ['ABC', 'BED']
-y = filter(lambda s: re.match(r'^A', s) is None, x)
-
 def reverse_complement(seq):
     complement = str.maketrans('ACGT', 'TGCA')
     return seq.translate(complement)[::-1]

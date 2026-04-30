@@ -1,11 +1,11 @@
 import numpy as np
-import networkx as nx
 import pickle
 import sys
 import re
 
 sys.stdout = open(snakemake.log[0], "w")
 sys.stderr = open(snakemake.log[1], "w")
+print('Starting parse_solution.py')
 
 def sample_list_to_paths(sample_list: np.ndarray) -> list[list[tuple[int, str]]]:
     sample_array = sample_list.reshape((2, T, V, 2))
@@ -30,16 +30,23 @@ def parse_mqlib_solution(mqlib_output):
     return sample_list_to_paths(solution), energy
 
 
-def count_vists(paths):
+def log_graph_breaks(paths):
+    for idx, path in enumerate(paths):
+        for i in range(len(path) - 1):
+            if (path[i][1], path[i+1][1]) not in graph.edges:
+                print(f'Graph step {(path[i][1], path[i+1][1])} in path {idx} at step {i} not in graph edges')
+
+
+def log_visits(paths):
     node_dict = {node: 0 for node in list(graph.nodes)}
     for path in paths:
         for step in path:
             node_dict[step[1]] += 1
     node_names = set(sorted([re.match(r'([a-zA-Z0-9]+)_[+-]', node).group(1) for node in list(graph.nodes)]))
     combined_node_dict = {node: node_dict[node + '_+'] + node_dict[node + '_-'] for node in node_names}
-    print('Node &\tExpected &\tActual\\\\\n')
+    print('Node &\tExpected &\tActual\\\\')
     for node in sorted(list(node_names)):
-        print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_node_dict[node]}\\\\\n')
+        print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_node_dict[node]}\\\\')
 
 
 with open(snakemake.input[0], 'rb') as f:
@@ -57,14 +64,16 @@ else:
     raise Exception('Unknown solver')
 
 print(f'Energy: {energy}\n')
-count_vists(paths)
-
 with open(snakemake.output[0], 'w') as f:    
     for path in paths:
         for step in path:
             f.write(str(step) + ', ')
         f.write('\n')
+        print(path)
     f.write('\n')
     
+log_graph_breaks(paths)
+log_visits(paths)
+
         
         

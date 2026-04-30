@@ -268,3 +268,52 @@ rule neat:
         "(mkdir -p neat; "
         "sed -e 's+reference:.*+reference: {input.fasta}+g' -e 's+coverage:.*+coverage: {params.coverage}+g' {input.config} > {output.config}; "
         "neat --no-log read-simulator -c {output.config} -o neat -p {params.prefix} > {log.stdout}) 2> {log.stderr}"
+
+
+rule chop_C4:
+    input:
+        config["chr6"]
+    output:
+        "samtools/chr6.C4.fa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/samtools/faidx.log"
+    shell:
+        "(samtools faidx {input}; "
+        "samtools faidx {input} chr6:31972046-32055647 > {output}) 2> {log}"
+
+
+# TODO: vg simplify deletes path info...
+rule simplify:
+    input:
+        config["chr6_c4_gfa"]
+    output:
+        v1="simplify/chr6.C4.simplify.v1.gfa",
+        gfa="simplify/chr6.C4.simplify.gfa",
+        og="simplify/chr6.C4.simplify.og"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/simplify/simplify.log"
+    params:
+        m=5,
+        P=config["reference_short_name"].lower()
+    shell:    
+        "(vg simplify -k -m {params.m} -P {params.P} {input} > {output.v1}; "
+        "odgi unchop -i {output.v1} -o {output.og}; "
+        "odgi view -g -i {output.og} > {output.gfa};) 2> {log}"
+
+
+rule minigraph_cov:
+    input:
+        fastq="neat/chr6.C4.fastq.gz",
+        gfa="simplify/chr6.C4.simplify.gfa"
+    output:
+        "minigraph_cov/chr6.C4.mapped.mg"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/minigraph_cov/minigraph_cov.log"
+    shell:
+        "minigraph -x sr --cov {input.gfa} {input.fastq} > {output} 2> {log}"

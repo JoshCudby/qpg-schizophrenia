@@ -13,11 +13,14 @@ LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_
 
 rule all:
     input:
-        "aggregate/aggregated.fa",
-        # "evaluate/mqlib_eval_seq_0.txt",
-        # "evaluate/mqlib_eval_seq_1.txt",
-        # "evaluate/mqlib_eval_cons_0.txt",
-        # "evaluate/mqlib_eval_cons_1.txt"
+        "evaluate/mqlib_eval_seq.0.HG00673.1.txt",
+        "evaluate/mqlib_eval_seq.1.HG00673.1.txt",
+        "evaluate/mqlib_eval_cons.0.HG00673.1.txt",
+        "evaluate/mqlib_eval_cons.1.HG00673.1.txt",
+        "evaluate/mqlib_eval_seq.0.HG00673.2.txt",
+        "evaluate/mqlib_eval_seq.1.HG00673.2.txt",
+        "evaluate/mqlib_eval_cons.0.HG00673.2.txt",
+        "evaluate/mqlib_eval_cons.1.HG00673.2.txt"
 
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
@@ -29,6 +32,8 @@ checkpoint extract_contigs:
         config["chr6_c4_gfa"]
     output:
         directory("contigs/")
+    conda:
+        "envs/environment.yaml"
     log:
         stdout="logs/contigs/extract.log",
         stder="logs/contigs/extract.err"
@@ -36,7 +41,7 @@ checkpoint extract_contigs:
         "scripts/extract_contigs.py" 
 
 
-def aggregate_input(wildcards):
+def aggregate_non_truth_input(wildcards):
     checkpoint_output = checkpoints.extract_contigs.get(**wildcards).output[0]
     i = glob_wildcards(os.path.join(checkpoint_output, "{i}.fa")).i
     pattern = f'^{config["truth_contig"]}'
@@ -44,80 +49,139 @@ def aggregate_input(wildcards):
     return expand("contigs/{i}.fa", i=filtered_inputs)
 
 
-rule aggregate:
+def aggregate_truth_input(wildcards):
+    checkpoint_output = checkpoints.extract_contigs.get(**wildcards).output[0]
+    i = glob_wildcards(os.path.join(checkpoint_output, "{i}.fa")).i
+    pattern = f'^{config["truth_contig"]}'
+    filtered_inputs = filter(lambda contig_name: re.match(pattern, contig_name) is not None, i)
+    return expand("contigs/{i}.fa", i=filtered_inputs)
+
+
+rule aggregate_non_truth:
     input:
-        aggregate_input
+        aggregate_non_truth_input
     output:
         "aggregate/aggregated.fa"
+    conda:
+        "envs/environment.yaml"
     shell:
         "cat {input} > {output}; "
 
 
-rule chop_C4:
+rule aggregate_truth:
     input:
-        config["chr6"]
+        aggregate_truth_input
     output:
-        "samtools/chr6.C4.fa"
+        "aggregate/truth.fa"
     conda:
         "envs/environment.yaml"
-    log:
-        "logs/samtools/faidx.log"
     shell:
-        "(samtools faidx {input}; "
-        "samtools faidx {input} chr6:31972046-32055647 > {output}) 2> {log}"
+        "cat {input} > {output}; "
 
 
-# TODO: vg simplify deletes path info...
-rule simplify:
+rule alfapang:
     input:
-        config["chr6_c4_gfa"]
+        "aggregate/aggregated.fa"
     output:
-        v1="simplify/chr6.C4.simplify.v1.gfa",
-        gfa="simplify/chr6.C4.simplify.gfa",
-        og="simplify/chr6.C4.simplify.og"
+        "alfapang/alfapang.gfa"
     conda:
         "envs/environment.yaml"
     log:
-        "logs/simplify/simplify.log"
+        stdout="logs/alfapang/alfapang.log",
+        stderr="logs/alfapang/alfapang.err"
+    shell:
+        "AlfaPang {input} {output} 95 > {log.stdout} 2> {log.stderr}"
+
+
+rule simplify_alfapang:
+    input:
+        "alfapang/alfapang.gfa"
+    output:
+        smooth="alfapang/alfapang.smooth.gfa",
+        simplify="alfapang/alfapang.simplify.gfa",
+        nopaths="alfapang/alfapang.simplify.nopaths.gfa",
+        og="alfapang/alfapang.final.og",
+        final="alfapang/alfapang.final.gfa",
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/alfapang/simplify.log",
+        stderr="logs/alfapang/simplify.err"
     params:
         m=5,
-        P=config["reference_short_name"].lower()
+        r=50,
+        P=config["reference_short_name"]
     shell:    
-        "(vg simplify -k -m {params.m} -P {params.P} {input} > {output.v1}; "
-        "odgi unchop -i {output.v1} -o {output.og}; "
-        "odgi view -g -i {output.og} > {output.gfa};) 2> {log}"
+        "smoothxg -g {input} -r {params.r} -V -o {output.smooth} > {log.stdout} 2> {log.stderr}; "
+        "(vg simplify -m {params.m} -P {params.P} {output.smooth} > {output.simplify}; "
+        "cat {output.simplify} | grep '^[H|S|L]' - > {output.nopaths}; "
+        "odgi unchop -i {output.nopaths} -o {output.og}; "
+        "odgi view -g -i {output.og} > {output.final}) 2>> {log.stderr}"
+
+
+rule shred_truth:
+    input:
+        "aggregate/truth.fa"
+    output:
+        "shred/truth.shred.fa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        stdout="logs/shred/shred.log",
+        stder="logs/shred/shred.err"
+    params:
+        seed=1,
+        length=300,
+        err=0,
+        depth=config["coverage"],
+        kmer=14
+    script:
+        "scripts/shred.py" 
 
 
 rule minigraph_cov:
     input:
-        fastq="neat/chr6.C4.fastq.gz",
-        gfa="simplify/chr6.C4.simplify.gfa"
+        fa="shred/truth.shred.fa",
+        gfa="alfapang/alfapang.final.gfa"
     output:
-        "minigraph_cov/chr6.C4.mapped.mg"
+        "minigraph_cov/mapped.mg"
     conda:
         "envs/environment.yaml"
     log:
         "logs/minigraph_cov/minigraph_cov.log"
     shell:
-        "minigraph -x sr --cov {input.gfa} {input.fastq} > {output} 2> {log}"
+        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log}"
 
 
 rule tag_gfa:
     input:
-        "minigraph_cov/chr6.C4.mapped.mg"
+        "minigraph_cov/mapped.mg"
     output:
-        "minigraph_cov/chr6.C4.tagged.gfa"
+        "minigraph_cov/tagged.gfa"
     conda:
         "envs/environment.yaml"
     log:
         "logs/minigraph_cov/tag_gfa.log"
     script:
         "scripts/tag_gfa_mg.py" 
- 
+
+
+rule sort_gfa:
+    input:
+        "minigraph_cov/tagged.gfa"
+    output:
+        "minigraph_cov/sorted.gfa"
+    conda:
+        "envs/environment.yaml"
+    log:
+        "logs/minigraph_cov/sort.log"
+    script:
+        "scripts/sort_gfa.sh"     
+
 
 rule build_qubo_matrix:
     input:
-        "minigraph_cov/chr6.C4.tagged.gfa"
+        "minigraph_cov/sorted.gfa"
     output:
         pickle="qubo_matrix/qubo_data.pkl",
         mqlib="qubo_matrix/mqlib_input.txt"
@@ -132,7 +196,7 @@ rule build_qubo_matrix:
         "scripts/build_diploid_qubo_matrix.py"
 
 
-# TODO: time limits
+# TODO: multithread several runs and collect best answer(s)?
 rule solve_mqlib:
     input:
         "qubo_matrix/mqlib_input.txt"
@@ -167,11 +231,11 @@ rule parse_solution:
 
 rule paths_to_seqs:
     input:
-        "minigraph_cov/chr6.C4.tagged.gfa",
+        "minigraph_cov/sorted.gfa",
         "{solver}/{solver}_parsed.txt",
     output:
-        "{solver}/{solver}_seq_0.txt",
-        "{solver}/{solver}_seq_1.txt"
+        "{solver}/{solver}_seq.0.txt",
+        "{solver}/{solver}_seq.1.txt"
     conda:
         "envs/environment.yaml"
     log:
@@ -185,29 +249,32 @@ rule paths_to_seqs:
 
 rule consensus:
     input:
-        seq="{solver}/{solver}_seq_{number}.txt",
-        fastq="neat/chr6.C4.fastq.gz"
+        seq="{solver}/{solver}_seq.{number}.txt",
+        fa="shred/truth.shred.fa"
     output:
-        bam="{solver}/{solver}_seq_{number}.bam",
-        cons="{solver}/{solver}_cons_{number}.txt"
+        bam="{solver}/{solver}_seq.{number}.bam",
+        cons="{solver}/{solver}_cons.{number}.txt"
     conda:
         "envs/environment.yaml"
     log:
         "logs/consensus/consensus.{solver}.{number}.log"
     shell:
-        "(minimap2 -x lr:hq -a {input.seq} {input.fastq} | samtools sort -o {output.bam}; "
+        "(minimap2 -x lr:hq -a {input.seq} {input.fa} | samtools sort -o {output.bam}; "
         "samtools consensus -C0 {output.bam} -o {output.cons}) 2> {log}"
 
 
 rule stats:
+    # Need to iterate over truth - check for helper functions
     input:
-        seq="{solver}/{solver}_{type}_{number}.txt",
-        truth="samtools/chr6.C4.fa"
+        seq="{solver}/{solver}_{type}.{number}.txt",
+        truth=expand("contigs/{truth_name}.{{truth_number}}.fa", truth_name=config["truth_contig"])
     output:
-        eval="evaluate/{solver}_eval_{type}_{number}.txt"
+        expand("evaluate/{{solver}}_eval_{{type}}.{{number}}.{truth_name}.{{truth_number}}.txt", truth_name=config["truth_contig"])
     conda:
         "envs/environment.yaml"
+    retries: 3
     log:
-        "logs/evaluate/stats.{solver}.{type}.{number}.log"
+        expand("logs/evaluate/stats.{{solver}}.{{type}}.{{number}}.{truth_name}.{{truth_number}}.log", truth_name=config["truth_contig"])
     shell:
-        "candidate_stats.sh {input.truth} {input.seq} > {output.eval} 2> {log}"
+        "candidate_stats.sh {input.truth} {input.seq} > {output} 2> {log}; "
+        "rm -f log.txt bwa_idx.err bwa_mem.err _.sam 2> {log}" # TODO: copy and update candidate stats

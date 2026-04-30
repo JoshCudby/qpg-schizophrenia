@@ -6,7 +6,7 @@ chr6:
 chr6_c4_gfa:
   /lustre/scratch127/qpg/schizophrenia/data/C4_odgi/chr6.C4.gfa
 reference_short_name:
-  GRCh38
+  grch38.0
 
 truth_contig:
   HG00673
@@ -14,5 +14,5 @@ truth_contig:
 coverage:
   30
 mqlib_time_limit:
-  10
+  60
 

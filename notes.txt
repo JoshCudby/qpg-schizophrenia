@@ -4,7 +4,7 @@ vg autoindex still breaks
 Reindexing the vcf fixed vg autoindex - not sure why? 
 
 
-snakemake --sdm conda  --configfile ./config/config_hprc.yaml -c 16 -d $SCHIZOPHRENIA/hprc_pipeline/ -p
+snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d $SCHIZOPHRENIA/odgi_pipeline/ -p
 
 
 Not following graph nodes around 5/18/19 
