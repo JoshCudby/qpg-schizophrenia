@@ -13,6 +13,6 @@ truth_contig:
 
 coverage:
   30
-mqlib_time_limit:
-  60
+mqlib_time_limits:
+  [10,60,300]
 

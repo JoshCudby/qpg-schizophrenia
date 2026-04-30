@@ -13,14 +13,14 @@ LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_
 
 rule all:
     input:
-        "evaluate/mqlib_eval_seq.0.HG00673.1.txt",
-        "evaluate/mqlib_eval_seq.1.HG00673.1.txt",
-        "evaluate/mqlib_eval_cons.0.HG00673.1.txt",
-        "evaluate/mqlib_eval_cons.1.HG00673.1.txt",
-        "evaluate/mqlib_eval_seq.0.HG00673.2.txt",
-        "evaluate/mqlib_eval_seq.1.HG00673.2.txt",
-        "evaluate/mqlib_eval_cons.0.HG00673.2.txt",
-        "evaluate/mqlib_eval_cons.1.HG00673.2.txt"
+        expand(
+            "evaluate/mqlib_eval_{type}.{time_limit}.{number}.{truth_name}.{truth_number}.txt",
+            type=["seq", "cons"],
+            time_limit=config["mqlib_time_limits"],
+            number=[0,1],
+            truth_name=config["truth_contig"],
+            truth_number=[1,2]
+        )
 
 #----------------------------------------------------------------------------------------------------------------#
 #----------------------------------------------------------------------------------------------------------------#
@@ -195,34 +195,36 @@ rule build_qubo_matrix:
     script:
         "scripts/build_diploid_qubo_matrix.py"
 
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
+#----------------------------------------------------------------------------------------------------------------#
+
 
 # TODO: multithread several runs and collect best answer(s)?
 rule solve_mqlib:
     input:
         "qubo_matrix/mqlib_input.txt"
     output:
-        "mqlib/mqlib_solution.txt"
+        "mqlib/mqlib_solution.{time_limit}.txt"
     conda:
         "envs/environment.yaml"
     log:
-        "logs/mqlib/mqlib.log"
-    params:
-        time_limit=config["mqlib_time_limit"]
+        "logs/mqlib/mqlib_{time_limit}.log"
     shell:
-        "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r {params.time_limit} -ps > {output} 2> {log}"
+        "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r {wildcards.time_limit} -ps > {output} 2> {log}"
 
 
 rule parse_solution:
     input:
         "qubo_matrix/qubo_data.pkl",
-        "{solver}/{solver}_solution.txt"
+        "{solver}/{solver}_solution.{time_limit}.txt"
     output:
-        "{solver}/{solver}_parsed.txt"
+        "{solver}/{solver}_parsed.{time_limit}.txt"
     conda:
         "envs/environment.yaml"
     log:
-        stdout="logs/{solver}/parse.log",
-        stder="logs/{solver}/parse.err"
+        stdout="logs/{solver}/parse.{time_limit}.log",
+        stder="logs/{solver}/parse.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:
@@ -232,15 +234,15 @@ rule parse_solution:
 rule paths_to_seqs:
     input:
         "minigraph_cov/sorted.gfa",
-        "{solver}/{solver}_parsed.txt",
+        "{solver}/{solver}_parsed.{time_limit}.txt",
     output:
-        "{solver}/{solver}_seq.0.txt",
-        "{solver}/{solver}_seq.1.txt"
+        "{solver}/{solver}_seq.{time_limit}.0.txt",
+        "{solver}/{solver}_seq.{time_limit}.1.txt"
     conda:
         "envs/environment.yaml"
     log:
-        stdout="logs/{solver}/paths2seqs.log",
-        stder="logs/{solver}/paths2seqs.err"
+        stdout="logs/{solver}/paths2seqs.{time_limit}.log",
+        stder="logs/{solver}/paths2seqs.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:
@@ -249,32 +251,31 @@ rule paths_to_seqs:
 
 rule consensus:
     input:
-        seq="{solver}/{solver}_seq.{number}.txt",
+        seq="{solver}/{solver}_seq.{time_limit}.{number}.txt",
         fa="shred/truth.shred.fa"
     output:
-        bam="{solver}/{solver}_seq.{number}.bam",
-        cons="{solver}/{solver}_cons.{number}.txt"
+        bam="{solver}/{solver}_seq.{time_limit}.{number}.bam",
+        cons="{solver}/{solver}_cons.{time_limit}.{number}.txt"
     conda:
         "envs/environment.yaml"
     log:
-        "logs/consensus/consensus.{solver}.{number}.log"
+        "logs/consensus/consensus.{solver}.{time_limit}.{number}.log"
     shell:
         "(minimap2 -x lr:hq -a {input.seq} {input.fa} | samtools sort -o {output.bam}; "
         "samtools consensus -C0 {output.bam} -o {output.cons}) 2> {log}"
 
 
 rule stats:
-    # Need to iterate over truth - check for helper functions
     input:
-        seq="{solver}/{solver}_{type}.{number}.txt",
+        seq="{solver}/{solver}_{type}.{time_limit}.{number}.txt",
         truth=expand("contigs/{truth_name}.{{truth_number}}.fa", truth_name=config["truth_contig"])
     output:
-        expand("evaluate/{{solver}}_eval_{{type}}.{{number}}.{truth_name}.{{truth_number}}.txt", truth_name=config["truth_contig"])
+        expand("evaluate/{{solver}}_eval_{{type}}.{{time_limit}}.{{number}}.{truth_name}.{{truth_number}}.txt", truth_name=config["truth_contig"])
     conda:
         "envs/environment.yaml"
     retries: 3
     log:
-        expand("logs/evaluate/stats.{{solver}}.{{type}}.{{number}}.{truth_name}.{{truth_number}}.log", truth_name=config["truth_contig"])
+        expand("logs/evaluate/stats.{{solver}}_{{type}}.{{time_limit}}.{{number}}.{truth_name}.{{truth_number}}.log", truth_name=config["truth_contig"])
     shell:
         "candidate_stats.sh {input.truth} {input.seq} > {output} 2> {log}; "
         "rm -f log.txt bwa_idx.err bwa_mem.err _.sam 2> {log}" # TODO: copy and update candidate stats
