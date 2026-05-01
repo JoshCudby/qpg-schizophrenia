@@ -8,11 +8,11 @@ chr6_c4_gfa:
 reference_short_name:
   grch38.0
 
-truth_contig:
-  HG00673
+truth_contigs:
+  ["HG00673","HG00733", "HG03453"]
 
 coverage:
   30
 mqlib_time_limits:
-  [10,60,300]
+  [10, 60, 300, 3600]
 

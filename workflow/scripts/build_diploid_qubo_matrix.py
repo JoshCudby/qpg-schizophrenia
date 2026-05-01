@@ -82,6 +82,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * T * lambda_t    
     
     # Traverse graph edges constraints
+    # TODO: allow for multiple contigs by only having a small penalty for leaving the end node.
     Q_graph_prime = np.zeros((V+1, 2, V+1, 2))
     for (node1, node2) in graph.edges:
         node1idx = nodes.index(node1)

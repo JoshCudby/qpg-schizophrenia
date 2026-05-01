@@ -39,6 +39,7 @@ for path in paths:
     seq = ""
     for node, direction in path:
         if node == 'end':
+            # TODO: handle multiple contigs here.
             continue
         gfa_node = gfa.segment(node)
         if gfa_node is None:
@@ -51,9 +52,11 @@ for path in paths:
 print(seqs)
 
 with open(snakemake.output[0], 'w') as out_file:
+    # TODO: handle multiple contigs here.
     out_file.write('>' + snakemake.params[0] + '.0\n')
     out_file.write(seqs[0] + '\n')
     
 with open(snakemake.output[1], 'w') as out_file:
+    # TODO: handle multiple contigs here.
     out_file.write('>' + snakemake.params[0] + '.1\n')
     out_file.write(seqs[1] + '\n')

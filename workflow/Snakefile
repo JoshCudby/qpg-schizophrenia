@@ -2,26 +2,12 @@
 # LARGE_MEM = 8192
 # LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
-#----------------------------------------------------------------------------------------------------------------#
-#----------------------------------------------------------------------------------------------------------------#
-#----------------------------------------------------------------------------------------------------------------#
+wildcard_constraints:
+    truth_contig="[^/]+"
 
 rule all:
     input:
-        # expand(
-        #     "evaluate/mqlib_eval_{type}.{time_limit}.{number}.{truth_name}.{truth_number}.txt",
-        #     type=["seq", "cons"],
-        #     time_limit=config["mqlib_time_limits"],
-        #     number=[0,1],
-        #     truth_name=config["truth_contig"],
-        #     truth_number=[1,2]
-        # )
-        expand("evaluate/summary.{solver}_{type}.txt", solver=["mqlib"],type=["seq","cons"])
-
-#----------------------------------------------------------------------------------------------------------------#
-#----------------------------------------------------------------------------------------------------------------#
-#----------------------------------------------------------------------------------------------------------------#
-
+        expand("{truth_contig}/evaluate/summary.{solver}_{type}.txt", truth_contig=config["truth_contigs"], solver=["mqlib"], type=["seq","cons"])
 
 include: "rules/build_pangenome.smk"
 include: "rules/qubo.smk"
