@@ -41,7 +41,6 @@ def oriented_graph_with_copy_numbers(filename):
     return graph
 
 
-# TODO: since copy number variations possible, we almost certainly want to allow variable path lengths... i.e. virtual end nodes
 def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, int]:
     """Constructs the QUBO matrix corresponding to a graph. Also returns the offset of the model, the max time and the number of nodes.
 
@@ -56,6 +55,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
     
+    # TODO: increase this by a small amount?
     T = int((total_weight+1) / 2)
 
     # Penalty Values
@@ -68,12 +68,12 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     lambda_g = 5
     lambda_w = 1
 
-    Q = np.zeros((2, T, V, 2, 2, T, V, 2))
+    Q = np.zeros((2, T, V+1, 2, 2, T, V+1, 2))
     offset = 0
     
     # One node at a time constraints
-    Q_walk_prime = np.ones((V, 2, V, 2))
-    for i, sigma in product(range(V), range(2)):
+    Q_walk_prime = np.ones((V+1, 2, V+1, 2))
+    for i, sigma in product(range(V+1), range(2)):
         Q_walk_prime[i, sigma, i, sigma] = -1
     Q_walk_prime *= lambda_t
 
@@ -82,13 +82,15 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * T * lambda_t    
     
     # Traverse graph edges constraints
-    Q_graph_prime = np.zeros((V, 2, V, 2))
+    Q_graph_prime = np.zeros((V+1, 2, V+1, 2))
     for (node1, node2) in graph.edges:
         node1idx = nodes.index(node1)
         i, sigma = node1idx // 2, node1idx % 2
         node2idx = nodes.index(node2)
         j, tau = node2idx // 2, node2idx % 2
-        Q_graph_prime[i, sigma, j, tau] = -1 
+        Q_graph_prime[i, sigma, j, tau] = -1
+    Q_graph_prime[:, :, V, 0] = -1
+    
     Q_graph_prime *= lambda_g
 
     for X, t in product(range(2), range(T - 1)):
@@ -105,8 +107,10 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
         Q[:, :, i, :, :, :, i, :] += Q_weight_prime * lambda_w
     offset += lambda_w * int(sum(graph.nodes[nodes[2 * i]]["weight"] ** 2 for i in range(V)))   
         
-    Q = Q.reshape((2 * T * V * 2, 2 * T * V * 2))
+    Q = Q.reshape((2 * T * (V+1) * 2, 2 * T * (V+1) * 2))
     Q = 0.5 * (Q + Q.T) 
+    Q = np.delete(Q, [np.ravel_multi_index((t, V, 1), dims=(T, V+1, 2)) for t in range(T)], 0)
+    Q = np.delete(Q, [np.ravel_multi_index((t, V, 1), dims=(T, V+1, 2)) for t in range(T)], 1)
     return Q, offset, T, V
 
 

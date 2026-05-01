@@ -17,16 +17,20 @@ gfa = gfapy.Gfa.from_file(snakemake.input[0], vlevel=0)
 paths = []
 with open(snakemake.input[1], 'r') as path_file:
     for line in path_file:
-        path = []
-        matches = re.finditer(r"\(([0-9]+), '([a-zA-Z0-9]+)_([+-])'\)", line)
-        time = None
-        for match in matches:
-            if time == match.group(1):
-                raise Exception(f'Bad path: repeated time {time}')
-            else:
-                time = match.group(1)
-            path.append((match.group(2), match.group(3)))
-        paths.append(path)
+        if len(line):
+            path = []
+            matches = re.finditer(r"\(([0-9]+), (?:'([a-zA-Z0-9]+)_([+-])'|'end')\)", line)
+            time = None
+            for match in matches:
+                if time == match.group(1):
+                    raise Exception(f'Bad path: repeated time {time}')
+                else:
+                    time = match.group(1)
+                if match.group(2) is not None and match.group(3) is not None:
+                    path.append((match.group(2), match.group(3)))
+                else:
+                    path.append(('end', 'X'))
+            paths.append(path)
 print(paths)
 
 # Build sequence
@@ -34,7 +38,8 @@ seqs = []
 for path in paths:
     seq = ""
     for node, direction in path:
-        print(node, direction)
+        if node == 'end':
+            continue
         gfa_node = gfa.segment(node)
         if gfa_node is None:
             raise Exception(f'Could not find node {node} in .gfa')

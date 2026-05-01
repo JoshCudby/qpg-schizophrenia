@@ -17,4 +17,5 @@ Caused by weirdness in the symmetrisation due to having int8 dtypes
 
 
 mqlib_eval_seq.10.0.HG00673.1.txt
-for t in 10 60 300; do for i in 0 1; do for j in 1 2; do echo evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; cat evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; echo; done; done; done;
+for t in 10 60 300; do for i in 0 1; do for j in 1 2; do echo evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; cat evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; echo; done; echo; done; echo; done;
+

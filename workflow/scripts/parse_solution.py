@@ -8,14 +8,19 @@ sys.stderr = open(snakemake.log[1], "w")
 print('Starting parse_solution.py')
 
 def sample_list_to_paths(sample_list: np.ndarray) -> list[list[tuple[int, str]]]:
-    sample_array = sample_list.reshape((2, T, V, 2))
+    for idx in [t * (V + 1) * 2 + V * 2 + 1 for t in range(T)]:
+        sample_list = np.insert(sample_list, idx, 0)
+    sample_array = sample_list.reshape((2, T, V+1, 2))
     paths_raw = [sample_array[0, :, :, :], sample_array[1, :, :, :]]
     paths = []
     for path in paths_raw:
         nz = np.nonzero(path == 1)
         nodes = list(graph.nodes)
         paths.append([
-            (int(nz[0][i]), nodes[nz[1][i] * 2 + nz[2][i]]) for i in range(nz[0].shape[0])
+            (
+                int(nz[0][i]), 
+                nodes[nz[1][i] * 2 + nz[2][i]] if nz[1][i] < V else 'end'
+            )  for i in range(nz[0].shape[0])
         ])
     return paths
 
@@ -33,12 +38,13 @@ def parse_mqlib_solution(mqlib_output):
 def log_graph_breaks(paths):
     for idx, path in enumerate(paths):
         for i in range(len(path) - 1):
-            if (path[i][1], path[i+1][1]) not in graph.edges:
+            if path[i+1][1] != 'end' and (path[i][1], path[i+1][1]) not in graph.edges:
                 print(f'Graph step {(path[i][1], path[i+1][1])} in path {idx} at step {i} not in graph edges')
 
 
 def log_visits(paths):
     node_dict = {node: 0 for node in list(graph.nodes)}
+    node_dict['end'] = 0
     for path in paths:
         for step in path:
             node_dict[step[1]] += 1
@@ -47,6 +53,7 @@ def log_visits(paths):
     print('Node &\tExpected &\tActual\\\\')
     for node in sorted(list(node_names)):
         print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_node_dict[node]}\\\\')
+    print(f'end &\t0 &\t {node_dict["end"]}')
 
 
 with open(snakemake.input[0], 'rb') as f:
@@ -70,7 +77,6 @@ with open(snakemake.output[0], 'w') as f:
             f.write(str(step) + ', ')
         f.write('\n')
         print(path)
-    f.write('\n')
     
 log_graph_breaks(paths)
 log_visits(paths)
