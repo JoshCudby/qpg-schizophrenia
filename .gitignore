@@ -1,3 +1,4 @@
 .snakemake/*
 .vscode/*
 snakemake_tute/.snakemake/*
+results/qubo_data/*
