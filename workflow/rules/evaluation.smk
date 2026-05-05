@@ -45,7 +45,7 @@ rule bwa_index_candidate:
         stdout="logs/{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.log",
         stderr="logs/{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.log"
     shell:
-        "(mkdir -p bwa_index; cp {input} {output}; "
+        "(cp {input} {output}; "
         "bwa index {output} > {log.stdout}) 2> {log.stderr}"        
 
 

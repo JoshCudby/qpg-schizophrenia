@@ -35,6 +35,16 @@ def parse_mqlib_solution(mqlib_output):
     return sample_list_to_paths(solution), energy
 
 
+def parse_gurobi_solution(gurobi_output):
+    with open(gurobi_output, 'r') as f:
+        out = f.readlines()
+    solution = out[1].split()
+    solution = np.array([int(x) for x in solution])
+    obj_val = float(out[0])
+    energy = offset + obj_val
+    return sample_list_to_paths(solution), energy
+
+
 def log_graph_breaks(paths):
     for idx, path in enumerate(paths):
         for i in range(len(path) - 1):
@@ -67,6 +77,8 @@ print(offset, T, V)
 
 if snakemake.params[0] == "mqlib":
     paths, energy = parse_mqlib_solution(snakemake.input[1])
+elif snakemake.params[0] == "gurobi":
+    paths, energy = parse_gurobi_solution(snakemake.input[1])
 else:
     raise Exception('Unknown solver')
 

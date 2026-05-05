@@ -1,6 +1,7 @@
 channels:
   - conda-forge
   - bioconda
+  - gurobi
 dependencies:
   - snakemake-minimal >=9.7.1
   - jinja2
@@ -13,3 +14,5 @@ dependencies:
   - pysam =0.22
   - gfapy = 1.2.3
   - networkx = 2.8
+  - gurobi = 13.0.1
+  - scipy = 1.17.1

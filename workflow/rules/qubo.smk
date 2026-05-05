@@ -29,6 +29,23 @@ rule solve_mqlib:
         "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r {wildcards.time_limit} -ps > {output} 2> {log}"
 
 
+# TODO: multithread several runs and collect best answer(s)?
+rule solve_gurobi:
+    input:
+        "{truth_contig}/qubo_matrix/qubo_data.pkl"
+    output:
+        "{truth_contig}/gurobi/gurobi_solution.{time_limit}.txt"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/gurobi/gurobi_{time_limit}.log",
+        stder="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
+    params:
+        time_limit=lambda wildcards: wildcards.time_limit
+    script:
+        "../scripts/solve_gurobi.py"
+
+
 rule parse_solution:
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
