@@ -4,7 +4,7 @@ vg autoindex still breaks
 Reindexing the vcf fixed vg autoindex - not sure why? 
 
 
-snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d $SCHIZOPHRENIA/odgi_pipeline/ -p
+snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d $SCHIZOPHRENIA/<DIR>/ -p
 
 
 Not following graph nodes around 5/18/19 
@@ -16,6 +16,52 @@ TODO: solution found is all 1s -> time penalty acting in wrong direction???
 Caused by weirdness in the symmetrisation due to having int8 dtypes 
 
 
-mqlib_eval_seq.10.0.HG00673.1.txt
-for t in 10 60 300; do for i in 0 1; do for j in 1 2; do echo evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; cat evaluate/mqlib_eval_seq.${t}.${i}.HG00673.${j}.txt; echo; done; echo; done; echo; done;
+
+50kb AL populations:
+HG00438 Han Chinese
+HG00733 Puerto Rican
+HG01106 Puerto Rican
+HG02055 African Caribbean
+HG02080 Vietnamese
+HG02148 Peruvian
+HG02572 Gambian
+HG02622 Gambian
+HG02886 Gambian
+HG03098 Sierra Leone
+HG03453 Sierra Leone
+
+
+
+Now the picture is complete. LSPVIH is abundant in truth.shred.fa — it comes from HG03453.1 shreds at genomic positions ~26,500–26,800 bp (the C4B isotypic region). But it is absent from all alfapang graph stages.
+
+The explanation is clear from the data:
+
+The shred IDs encode genomic position: HG03453.1#26726 (C4B region, ~26 kb) vs HG03453.1#52933 (C4A region, ~52 kb)
+C4A (PCPVLD) has shreds from both HG03453.1 AND HG03453.2 → high coverage from both haplotypes
+C4B (LSPVIH) has shreds from HG03453.1 only → half the coverage
+alfapang.gfa has 1,583 nodes at median 1 bp — every SNP between C4A and C4B creates a tiny variant bubble. At these 1-bp variant positions no single node contains enough context to translate to a 6-mer AA, which is why the raw graph appears to have nothing.
+What happens during simplification is that the C4A and C4B shreds are nearly identical (~95% identity) except at the isotypic site. alfapang collapses the two gene copies into a shared graph backbone, with the divergent isotypic region (LSPVIH vs PCPVLD) represented as a small variant bubble. When that bubble is simplified in alfapang.final.gfa, only PCPVLD survives (dominant allele backed by both haplotypes), and the LSPVIH path is dropped. HLLR survives because it falls at a different, less-contested position within C4B.
+
+In short: the graph collapse is losing the primary C4B diagnostic site. For your inference pipeline, this means C4B can only ever be detected by the tier-2 HLLR fallback, which is then vulnerable to strand-conflict suppression if C4A signal appears in the same window.
+
+
+
+`/lustre/scratch127/qpg/schizophrenia/odgi_pipeline/HG03453/alfapang/alfapang.gfa contains path information for all the haplotypes. By stitching together the path for grch38.0, can you locate identifiers for C4B? (namely LSPVIH)?`
+
+Found it. LSPVIH is split across a node boundary: nodes 654 and 655 together encode it, but neither alone contains the full 18 nt codon. That's why all single-node searches came up empty.
+
+The full picture from the stitched grch38.0 path (83,601 bp, as expected for AL-BL):
+
+Motif	nt_pos	Nodes	Notes
+HLLR (C4B tier-2)	37,074	300, 301, 302	C4B copy 1
+PCPVLD (C4A tier-1)	24,035	655, 914, 915	C4A
+LSPVIH (C4B tier-1)	56,773	654, 655	C4B copy 2 — split at boundary
+HLLR (C4B tier-2)	69,809	300, 301, 302	repeat of above (tandem)
+Node 655 is shared between LSPVIH and PCPVLD — it sits right at the isotypic boundary between the C4B and C4A gene copies. When alfapang simplifies the graph, that junction is where the two near-identical gene copies get collapsed. The LSPVIH codon straddles the collapse point, so one half ends up in the merged C4A node and the other half disappears — the codon is destroyed at the seam of the simplification.
+
+That explains why HLLR (wholly within nodes 300–302, not at a collapse boundary) survives simplification, but LSPVIH (split at node 655, which is the junction) does not.
+
+
+
+
 

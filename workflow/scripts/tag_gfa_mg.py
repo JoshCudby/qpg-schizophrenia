@@ -1,8 +1,9 @@
 import re
 import sys
 
-sys.stderr = open(snakemake.log[0], "w")
-sys.stderr.write('Starting tag_gfa_mg.py')
+sys.stdout = open(snakemake.log[0], "w")
+sys.stderr = open(snakemake.log[1], "w")
+print('Starting tag_gfa_mg.py')
 
 def tag_gfa(infile_path, outfile_path):
     with open(infile_path, 'r') as infile, open(outfile_path, 'w') as outfile:

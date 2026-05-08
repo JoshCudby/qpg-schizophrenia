@@ -72,10 +72,12 @@ rule alfapang:
 
 rule simplify_alfapang:
     input:
-        "{truth_contig}/alfapang/alfapang.gfa"
+        gfa="{truth_contig}/alfapang/alfapang.gfa",
+        non_truth_contigs=aggregate_non_truth_input
     output:
         smooth="{truth_contig}/alfapang/alfapang.smooth.gfa",
         simplify="{truth_contig}/alfapang/alfapang.simplify.gfa",
+        grafted="{truth_contig}/alfapang/alfapang.simplify.grafted.gfa",
         nopaths="{truth_contig}/alfapang/alfapang.simplify.nopaths.gfa",
         og="{truth_contig}/alfapang/alfapang.final.og",
         final="{truth_contig}/alfapang/alfapang.final.gfa",
@@ -85,17 +87,35 @@ rule simplify_alfapang:
         stdout="logs/{truth_contig}/alfapang/simplify.log",
         stderr="logs/{truth_contig}/alfapang/simplify.err"
     params:
+        r=lambda wildcards: len(aggregate_non_truth_input(wildcards)),
+        P=config["reference_short_name"],
         m=5,
-        r=50,
-        P=config["reference_short_name"]
-    shell:   
+        graft_script=os.path.join(workflow.basedir, "scripts", "graft_c4b_bubble.py"),
+    shell:
         """
-        smoothxg -g {input} -r {params.r} -V -o {output.smooth} -b {wildcards.truth_contig} > {log.stdout} 2> {log.stderr}; 
-        (vg simplify -m {params.m} -P {params.P} {output.smooth} > {output.simplify}; 
-        cat {output.simplify} | grep '^[H|S|L]' - > {output.nopaths}; 
-        odgi unchop -i {output.nopaths} -o {output.og}; 
+        smoothxg -g {input.gfa} -r {params.r} -V -o {output.smooth} -b {wildcards.truth_contig} > {log.stdout} 2> {log.stderr};
+        (vg simplify -m {params.m} -P {params.P} {output.smooth} > {output.simplify};
+        python {params.graft_script} {output.smooth} {output.simplify} {output.grafted} > {log.stdout};
+        cat {output.grafted} | grep '^[H|S|L]' - > {output.nopaths};
+        odgi unchop -i {output.nopaths} -o {output.og};
         odgi view -g -i {output.og} > {output.final}) 2>> {log.stderr}
         """
+
+
+rule verify_c4_diagnostics:
+    input:
+        "{truth_contig}/alfapang/alfapang.final.gfa"
+    output:
+        "{truth_contig}/alfapang/c4_diagnostics.txt"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/alfapang/c4_diagnostics.log",
+        "logs/{truth_contig}/alfapang/c4_diagnostics.err"
+    params:
+        reference=config["reference_short_name"]
+    script:
+        "../scripts/verify_c4_graph.py"
 
 
 rule shred_truth:
@@ -121,15 +141,17 @@ rule shred_truth:
 rule minigraph_cov:
     input:
         fa="{truth_contig}/shred/truth.shred.fa",
-        gfa="{truth_contig}/alfapang/alfapang.final.gfa"
+        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
+        qc="{truth_contig}/alfapang/c4_diagnostics.txt"
     output:
         "{truth_contig}/minigraph_cov/mapped.mg"
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/minigraph_cov/minigraph_cov.log"
+        log="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
+        err="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
     shell:
-        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log}"
+        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.err}"
 
 
 rule tag_gfa:
@@ -140,14 +162,33 @@ rule tag_gfa:
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/minigraph_cov/tag_gfa.log"
+        stdout="logs/{truth_contig}/minigraph_cov/tag_gfa.log",
+        stderr="logs/{truth_contig}/minigraph_cov/tag_gfa.err"
     script:
         "../scripts/tag_gfa_mg.py" 
 
 
-rule sort_gfa:
+rule trim_edges:
     input:
         "{truth_contig}/minigraph_cov/tagged.gfa"
+    output:
+        "{truth_contig}/minigraph_cov/trimmed.gfa"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/minigraph_cov/trimmed.log",
+        stderr="logs/{truth_contig}/minigraph_cov/trimmed.err"
+    params:
+        level=2,
+        node_depth=3,
+        edge_depth=1
+    script:
+        "../scripts/trim_edges.py"     
+
+
+rule sort_gfa:
+    input:
+        "{truth_contig}/minigraph_cov/trimmed.gfa"
     output:
         "{truth_contig}/minigraph_cov/sorted.gfa"
     conda:

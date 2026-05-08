@@ -90,6 +90,35 @@ rule stats:
         "../scripts/candidate_stats.py"
 
 
+rule classify_c4:
+    """
+    Classify the C4 A/B and L/S types.
+    """
+    input:
+        truth=lambda wildcards: expand(
+            "{truth_contig}/bwa_index/{truth_contig}.{truth_number}.fa",
+            truth_contig=wildcards.truth_contig,
+            truth_number=[1, 2]
+        ),
+        candidate=lambda wildcards: expand(
+            "{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.fa",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            type=["seq", "cons"],
+            time_limit=config["mqlib_time_limits"],
+            number=[0,1]
+        )
+    output:
+        "{truth_contig}/evaluate/classification.{solver}.txt"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/evaluate/classify.{solver}.log",
+        stderr="logs/{truth_contig}/evaluate/classify.{solver}.err",
+    script:
+        "../scripts/classify_c4.py"
+
+
 rule summarize_evaluations:
     input:
         lambda wildcards: expand(

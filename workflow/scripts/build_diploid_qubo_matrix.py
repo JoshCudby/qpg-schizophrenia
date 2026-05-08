@@ -5,13 +5,18 @@ import sys
 import gfapy
 import networkx as nx
 
+
 # TODO: more robust copy number estimation?
 def estimate_copy_numbers(gfa: gfapy.Gfa):
-    return [int(segment_line.get("SC") / snakemake.params[0] + 0.65) for segment_line in gfa.segments]
+    "Convert the SC field from a gfa to copy number estimates"
+    return [
+        int(segment_line.get("SC") / snakemake.params[0] + 0.65) 
+        for segment_line in gfa.segments
+    ]
 
 
 def oriented_graph_with_copy_numbers(filename):
-    """Reads a .gfa file into an oriented graph, where each node has a positive and negative version.
+    """Reads a .gfa into an oriented graph, where each node has a positive and negative version.
 
     Args:
         filename (str): filepath to read.
@@ -25,8 +30,8 @@ def oriented_graph_with_copy_numbers(filename):
     
     graph = nx.DiGraph()
     for index, segment_line in enumerate(gfa.segments):
-        graph.add_node(f'{segment_line.name}_+', weight=copy_numbers[index])
-        graph.add_node(f'{segment_line.name}_-', weight=copy_numbers[index])
+        graph.add_node(f'{segment_line.name}_+', weight=copy_numbers[index], length=segment_line.LN)
+        graph.add_node(f'{segment_line.name}_-', weight=copy_numbers[index], length=segment_line.LN)
     for edge_line in gfa.edges:
         v1 = edge_line.sid1
         v2 = edge_line.sid2
@@ -64,8 +69,8 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     # #TimeBreaks = T-1
     # Score = -lambda_g * 4*(T-1) + lambda_t * (T-1) + lambda_g * T > (T-1) * (lambda_t - 4*lambda_g)
     # So take lambda_t >= 4 lambda_g to ensure optimal solution
-    lambda_t = 20
-    lambda_g = 5
+    lambda_t = 200
+    lambda_g = 50
     lambda_w = 1
 
     Q = np.zeros((2, T, V+1, 2, 2, T, V+1, 2))
@@ -82,7 +87,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * T * lambda_t    
     
     # Traverse graph edges constraints
-    # TODO: allow for multiple contigs by only having a small penalty for leaving the end node.
+    
     Q_graph_prime = np.zeros((V+1, 2, V+1, 2))
     for (node1, node2) in graph.edges:
         node1idx = nodes.index(node1)
@@ -91,6 +96,8 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
         j, tau = node2idx // 2, node2idx % 2
         Q_graph_prime[i, sigma, j, tau] = -1
     Q_graph_prime[:, :, V, 0] = -1
+    # Allow for multiple contigs by only having a small penalty for leaving the end node.
+    # Q_graph_prime[V, 0, :, :] = -0.5
     
     Q_graph_prime *= lambda_g
 
@@ -99,14 +106,15 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * (T-1) * lambda_g
                 
     # Number of visits constraints
+    weights = np.array([graph.nodes[nodes[2 * i]]["weight"] for i in range(V)])
+    # term_scalings = np.array([int(np.log2(graph.nodes[nodes[2 * i]]["length"]+1)) for i in range(V)])
+    term_scalings = np.array([1] * V)
     for i in range(V):
-        weight = graph.nodes[nodes[2 * i]]["weight"]
         Q_weight_prime = np.ones((2, T, 2, 2, T, 2))
         for X, t, sigma in product(range(2), range(T), range(2)):
-            Q_weight_prime[X, t, sigma, X, t, sigma] -= 2 * weight
-        # TODO: add a log(len(node)+1) multiplier term here?
-        Q[:, :, i, :, :, :, i, :] += Q_weight_prime * lambda_w
-    offset += lambda_w * int(sum(graph.nodes[nodes[2 * i]]["weight"] ** 2 for i in range(V)))   
+            Q_weight_prime[X, t, sigma, X, t, sigma] -= 2 * weights[i]
+        Q[:, :, i, :, :, :, i, :] += Q_weight_prime * lambda_w * term_scalings[i]
+    offset += lambda_w * np.sum((weights ** 2 * term_scalings))
         
     Q = Q.reshape((2 * T * (V+1) * 2, 2 * T * (V+1) * 2))
     Q = 0.5 * (Q + Q.T) 
@@ -124,9 +132,9 @@ filepath = snakemake.input[0]
 
 # copy_numbers = estimate_copy_numbers(filepath)
 print('Building graph')
-graph = oriented_graph_with_copy_numbers(filepath)
+oriented_graph = oriented_graph_with_copy_numbers(filepath)
 print('Building QUBO data')
-Q, offset, T, V = qubo_matrix_from_graph(graph)
+Q, offset, T, V = qubo_matrix_from_graph(oriented_graph)
 
 print('Saving data')
 to_save = {
@@ -134,7 +142,7 @@ to_save = {
     'offset': offset,
     'T': T,
     'V': V,
-    'graph': graph
+    'graph': oriented_graph
 }
 print(f'Offset: {offset}')
 print(f'T: {T}, V: {V}')

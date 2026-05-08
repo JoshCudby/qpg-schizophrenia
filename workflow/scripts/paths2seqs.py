@@ -33,30 +33,31 @@ with open(snakemake.input[1], 'r') as path_file:
             paths.append(path)
 print(paths)
 
-# Build sequence
-seqs = []
+# Build sequences: each path produces a list of contigs split at 'end' visits
+path_contigs = []
 for path in paths:
-    seq = ""
+    contigs = []
+    current = ""
     for node, direction in path:
         if node == 'end':
-            # TODO: handle multiple contigs here.
-            continue
-        gfa_node = gfa.segment(node)
-        if gfa_node is None:
-            raise Exception(f'Could not find node {node} in .gfa')
-        gseq: str = gfa_node.sequence
-        if direction == '-':
-            gseq = reverse_complement(gseq)
-        seq += gseq
-    seqs.append(seq)
-print(seqs)
+            if current:
+                contigs.append(current)
+            current = ""
+        else:
+            gfa_node = gfa.segment(node)
+            if gfa_node is None:
+                raise Exception(f'Could not find node {node} in .gfa')
+            gseq: str = gfa_node.sequence
+            if direction == '-':
+                gseq = reverse_complement(gseq)
+            current += gseq
+    if current:
+        contigs.append(current)
+    path_contigs.append(contigs)
+print(path_contigs)
 
-with open(snakemake.output[0], 'w') as out_file:
-    # TODO: handle multiple contigs here.
-    out_file.write('>' + snakemake.params[0] + '.0\n')
-    out_file.write(seqs[0] + '\n')
-    
-with open(snakemake.output[1], 'w') as out_file:
-    # TODO: handle multiple contigs here.
-    out_file.write('>' + snakemake.params[0] + '.1\n')
-    out_file.write(seqs[1] + '\n')
+for path_idx, (contigs, out_path) in enumerate(zip(path_contigs, snakemake.output)):
+    with open(out_path, 'w') as out_file:
+        for i, seq in enumerate(contigs):
+            out_file.write('>' + snakemake.params[0] + '.' + str(path_idx) + '.' + str(i) + '\n')
+            out_file.write(seq + '\n')
