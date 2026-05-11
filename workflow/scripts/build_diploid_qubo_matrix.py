@@ -97,7 +97,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
         Q_graph_prime[i, sigma, j, tau] = -1
     Q_graph_prime[:, :, V, 0] = -1
     # Allow for multiple contigs by only having a small penalty for leaving the end node.
-    # Q_graph_prime[V, 0, :, :] = -0.5
+    Q_graph_prime[V, 0, :, :] = -0.5
     
     Q_graph_prime *= lambda_g
 

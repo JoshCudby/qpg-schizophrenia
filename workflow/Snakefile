@@ -2,6 +2,8 @@
 # LARGE_MEM = 8192
 # LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
+report: "report/workflow.rst"
+
 wildcard_constraints:
     truth_contig="[^/]+"
 
