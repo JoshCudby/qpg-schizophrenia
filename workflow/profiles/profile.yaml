@@ -1,7 +1,7 @@
 executor: lsf
 jobs: 40
 default-resources:
-  walltime: 60
+  walltime: 600
   mem_mb_per_cpu: 4096
   lsf_queue: "qpg"
   lsf_project: "default"

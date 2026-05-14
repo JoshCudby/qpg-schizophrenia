@@ -106,7 +106,12 @@ rule verify_c4_diagnostics:
     input:
         "{truth_contig}/alfapang/alfapang.final.gfa"
     output:
-        "{truth_contig}/alfapang/c4_diagnostics.txt"
+        report(
+            "{truth_contig}/alfapang/c4_diagnostics.txt",
+            caption="../report/c4_diagnostics.rst",
+            category="QC",
+            subcategory="{truth_contig}",
+        )
     conda:
         "../envs/environment.yaml"
     log:

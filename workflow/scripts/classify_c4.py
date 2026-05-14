@@ -51,15 +51,20 @@ C4B_AA_FALLBACK = "HLLR"
 C4A_NT_MOTIFS = ["GACGATGTGCTG", "GACGACGTGCTG"]
 C4B_NT_MOTIFS = ["CATCTGCTGCGG", "CACCTTCTGCGG"]
 
-# ── HERV-K(C4) LTR — diagnostic for Long (L) forms ────────────────────────
-# Multiple probes, shortest first (more tolerant of SNPs).
-# A single hit from ANY probe is treated as one HERV insertion.
+# ── HERV-K(C4) LTR probes — fallback for CLI use without a PAF file ───────
+# Primary detection uses minimap2 PAF alignment against the full ~6 kb HERV
+# body (GRCh38 chr6:31,985,101-31,991,058). These LTR k-mer probes are kept
+# as a fallback when running classify_c4.py directly without --paf files.
 HERV_PROBES = [
     "TGTGGAATGTGTGTCAGTTTAGG",   # original 23-mer (most specific)
     "TGTGGAATGTGTGTCAG",          # 17-mer
     "TGTGTCAGTTTAGG",              # 14-mer
     "AATGTGTGTCAGT",               # 13-mer (3′ anchor)
 ]
+
+# ── PAF-based HERV detection thresholds ───────────────────────────────────
+HERV_PAF_MIN_ALN_LEN  = 3_000   # minimum aligned length in contig (bp)
+HERV_PAF_MIN_IDENTITY = 0.75    # minimum fractional identity (matches/block)
 
 # Distance window (bp) from an isotypic hit to its paired HERV centroid.
 # HERV sits in intron 9 (~20% into the gene); the isotypic site is in exon 26
@@ -193,6 +198,57 @@ def count_herv_insertions(seq_str: str, max_mismatches: int = 2,
     return len(herv_cluster_positions(seq_str, max_mismatches, cluster_dist))
 
 
+# ── PAF-based HERV detection ───────────────────────────────────────────────
+
+def parse_paf(paf_path: str) -> dict[str, list[tuple[int, int, int, int]]]:
+    """
+    Parse a minimap2 PAF file into per-sequence alignment hits.
+
+    Returns {seq_name: [(q_start, q_end, n_matches, block_len), ...]}
+    where coordinates are query (contig) positions.  Each tuple represents
+    one alignment block of the HERV reference against that contig sequence.
+    """
+    hits: dict[str, list[tuple[int, int, int, int]]] = {}
+    with open(paf_path) as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            f = line.split('\t')
+            name = f[0]
+            hits.setdefault(name, []).append(
+                (int(f[2]), int(f[3]), int(f[9]), int(f[10]))
+            )
+    return hits
+
+
+def herv_cluster_positions_from_paf(
+    hits: list[tuple[int, int, int, int]],
+) -> list[int]:
+    """
+    Convert per-contig PAF alignment hits into HERV insertion centroid positions.
+
+    Filters hits by HERV_PAF_MIN_ALN_LEN and HERV_PAF_MIN_IDENTITY, merges
+    overlapping passing hits (split alignments from the same insertion), then
+    returns one centroid per distinct non-overlapping region.
+    """
+    passing = [
+        (s, e) for s, e, nm, bl in hits
+        if (e - s) >= HERV_PAF_MIN_ALN_LEN and (nm / bl if bl else 0) >= HERV_PAF_MIN_IDENTITY
+    ]
+    if not passing:
+        return []
+
+    passing.sort()
+    merged = [list(passing[0])]
+    for s, e in passing[1:]:
+        if s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+
+    return [(s + e) // 2 for s, e in merged]
+
+
 # ── Per-copy L/S classification ────────────────────────────────────────────
 
 def classify_gene_copies(
@@ -250,7 +306,8 @@ def classify_gene_copies(
 
 # ── Per-record classification ──────────────────────────────────────────────
 
-def classify_c4(record, debug: bool = False, herv_max_mm: int = 2) -> dict:
+def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
+                paf_hits: list | None = None) -> dict:
     seq = str(record.seq)
 
     # ── Tier 1: 6-mer AA (positions 1120-1125, C4Investigator paper) ──────────
@@ -296,7 +353,10 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2) -> dict:
         # Both tier-1: keep both, warn only
 
     # ── HERV clusters and per-copy L/S assignment ────────────────────────────
-    herv_centroids = herv_cluster_positions(seq, max_mismatches=herv_max_mm)
+    if paf_hits is not None:
+        herv_centroids = herv_cluster_positions_from_paf(paf_hits)
+    else:
+        herv_centroids = herv_cluster_positions(seq, max_mismatches=herv_max_mm)
     labeled, orphaned_hervs = classify_gene_copies(active_A_hits, active_B_hits, herv_centroids)
     n_orphan_herv = len(orphaned_hervs)
 
@@ -349,37 +409,59 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2) -> dict:
         print(f"  Result: C4AL={n_AL}  C4AS={n_AS}  C4BL={n_BL}  C4BS={n_BS}"
               + (f"  ?L={n_orphan_herv}" if n_orphan_herv else ""))
 
-        # ── HERV probe hit detail ────────────────────────────────────────────
-        seq_up = seq.upper()
-        rc_str = str(Seq(seq_up).reverse_complement())
-        contributing: list[tuple[int, str, int]] = []
-        for probe in HERV_PROBES:
-            p = probe.upper()
-            m = len(p)
-            for i in range(len(seq_up) - m + 1):
-                mm = sum(a != b for a, b in zip(seq_up[i:i + m], p))
-                if mm <= herv_max_mm:
-                    contributing.append((i, f"fwd/{m}bp", mm))
-                mm_rc = sum(a != b for a, b in zip(rc_str[i:i + m], p))
-                if mm_rc <= herv_max_mm:
-                    contributing.append((len(seq_up) - i - m, f"rc/{m}bp", mm_rc))
-        contributing.sort()
-        if contributing:
-            print(f"  HERV probe hits (max_mm={herv_max_mm}),"
-                  f" {len(herv_centroids)} cluster(s) at {herv_centroids}:")
-            for pos, label, mm in contributing:
-                print(f"    fwd_pos={pos:,}  probe={label}  mismatches={mm}")
+        # ── HERV detection detail ────────────────────────────────────────────
+        if paf_hits is not None:
+            passing = [
+                (s, e, nm, bl) for s, e, nm, bl in paf_hits
+                if (e - s) >= HERV_PAF_MIN_ALN_LEN
+                and (nm / bl if bl else 0) >= HERV_PAF_MIN_IDENTITY
+            ]
+            if passing:
+                print(f"  HERV detection (PAF): {len(herv_centroids)} cluster(s)"
+                      f" at {herv_centroids}:")
+                for s, e, nm, bl in sorted(passing):
+                    ident = nm / bl if bl else 0
+                    print(f"    contig_pos={s:,}-{e:,}  aln_len={e-s:,}"
+                          f"  identity={ident:.3f}")
+            else:
+                print(f"  HERV detection (PAF): no alignments passed thresholds"
+                      f" (min_aln_len={HERV_PAF_MIN_ALN_LEN:,},"
+                      f" min_identity={HERV_PAF_MIN_IDENTITY})")
+                for s, e, nm, bl in sorted(paf_hits):
+                    ident = nm / bl if bl else 0
+                    print(f"    rejected: pos={s:,}-{e:,}  aln_len={e-s:,}"
+                          f"  identity={ident:.3f}")
         else:
-            print(f"  No HERV hits within {herv_max_mm} mismatches.")
+            seq_up = seq.upper()
+            rc_str = str(Seq(seq_up).reverse_complement())
+            contributing: list[tuple[int, str, int]] = []
             for probe in HERV_PROBES:
                 p = probe.upper()
-                for strand_label, s in [("fwd", seq_up), ("rc", rc_str)]:
-                    pos = _hamming_hit(s, p, max_mm=3)
-                    if pos >= 0:
-                        actual   = s[pos:pos + len(p)]
-                        mm_count = sum(a != b for a, b in zip(actual, p))
-                        print(f"    nearest miss ({strand_label}/{len(p)}bp)"
-                              f" @ {pos:,}: {actual}  [{mm_count} mm]")
+                m = len(p)
+                for i in range(len(seq_up) - m + 1):
+                    mm = sum(a != b for a, b in zip(seq_up[i:i + m], p))
+                    if mm <= herv_max_mm:
+                        contributing.append((i, f"fwd/{m}bp", mm))
+                    mm_rc = sum(a != b for a, b in zip(rc_str[i:i + m], p))
+                    if mm_rc <= herv_max_mm:
+                        contributing.append((len(seq_up) - i - m, f"rc/{m}bp", mm_rc))
+            contributing.sort()
+            if contributing:
+                print(f"  HERV probe hits (max_mm={herv_max_mm}),"
+                      f" {len(herv_centroids)} cluster(s) at {herv_centroids}:")
+                for pos, label, mm in contributing:
+                    print(f"    fwd_pos={pos:,}  probe={label}  mismatches={mm}")
+            else:
+                print(f"  No HERV hits within {herv_max_mm} mismatches.")
+                for probe in HERV_PROBES:
+                    p = probe.upper()
+                    for strand_label, s in [("fwd", seq_up), ("rc", rc_str)]:
+                        pos = _hamming_hit(s, p, max_mm=3)
+                        if pos >= 0:
+                            actual   = s[pos:pos + len(p)]
+                            mm_count = sum(a != b for a, b in zip(actual, p))
+                            print(f"    nearest miss ({strand_label}/{len(p)}bp)"
+                                  f" @ {pos:,}: {actual}  [{mm_count} mm]")
 
     return {
         "name":          record.id,
@@ -413,22 +495,33 @@ def structure_label(r: dict) -> str:
 
 # ── Main ──────────────────────────────────────────────────────────────────
 
-def run(fasta_files, out, debug: bool = False, herv_max_mm: int = 2):
-    """Classify C4 alleles from *fasta_files* and write the report to *out*."""
+def run(fasta_files, out, paf_files=None, debug: bool = False, herv_max_mm: int = 2):
+    """Classify C4 alleles from *fasta_files* and write the report to *out*.
+
+    *paf_files* is an optional list of minimap2 PAF paths, one per FASTA, in
+    the same order.  When provided, HERV insertion detection uses full-body
+    alignment results instead of the LTR k-mer probes.
+    """
+    if paf_files is None:
+        paf_files = [None] * len(fasta_files)
+
     print(f"{'Haplotype':<45} {'len_bp':>8}  C4AL  C4AS  C4BL  C4BS  Tot  warn", file=out)
     print("-" * 85, file=out)
 
     totals = Counter()
     structures: Counter = Counter()
-    for fasta_file in fasta_files:
+    for fasta_file, paf_file in zip(fasta_files, paf_files):
         name = os.path.splitext(os.path.basename(fasta_file))[0]
+        paf_data = parse_paf(paf_file) if paf_file else {}
         file_counts: Counter = Counter()
         file_len = 0
         any_zeroed = False
         any_strand_warn = False
 
         for record in SeqIO.parse(fasta_file, "fasta"):
-            r = classify_c4(record, debug=debug, herv_max_mm=herv_max_mm)
+            seq_paf_hits = paf_data.get(record.id, []) if paf_file else None
+            r = classify_c4(record, debug=debug, herv_max_mm=herv_max_mm,
+                            paf_hits=seq_paf_hits)
             file_len += r["len_bp"]
             for k in ("C4AL", "C4AS", "C4BL", "C4BS"):
                 file_counts[k] += r[k]
@@ -485,16 +578,30 @@ def main():
     )
     parser.add_argument(
         "--herv-mm", type=int, default=2, metavar="N",
-        help="Maximum mismatches allowed in HERV probe matching (default: 2)"
+        help="Maximum mismatches for LTR k-mer probe fallback (default: 2)"
+    )
+    parser.add_argument(
+        "--paf", nargs="+", metavar="PAF",
+        help="minimap2 PAF files, one per FASTA in matching order. "
+             "When provided, uses full-body HERV alignment instead of LTR probes."
     )
     args = parser.parse_args()
-    run(args.fasta_files, sys.stdout, debug=args.debug, herv_max_mm=args.herv_mm)
+    run(args.fasta_files, sys.stdout, paf_files=args.paf,
+        debug=args.debug, herv_max_mm=args.herv_mm)
 
 
 try:
     sys.stdout = open(snakemake.log.stdout, "w")   # type: ignore[name-defined]
     sys.stderr = open(snakemake.log.stderr, "w")   # type: ignore[name-defined]
+    fasta_files = (                                 # type: ignore[name-defined]
+        list(snakemake.input.truth) +              # type: ignore[name-defined]
+        list(snakemake.input.candidate)            # type: ignore[name-defined]
+    )
+    paf_files = (                                   # type: ignore[name-defined]
+        list(snakemake.input.truth_paf) +          # type: ignore[name-defined]
+        list(snakemake.input.candidate_paf)        # type: ignore[name-defined]
+    )
     with open(snakemake.output[0], "w") as _out:   # type: ignore[name-defined]
-        run(list(snakemake.input), _out)            # type: ignore[name-defined]
+        run(fasta_files, _out, paf_files=paf_files)
 except NameError:
     main()

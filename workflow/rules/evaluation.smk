@@ -90,9 +90,70 @@ rule stats:
         "../scripts/candidate_stats.py"
 
 
+rule extract_herv_reference:
+    """
+    Extract the HERV-K(C4) body sequence from GRCh38 chr6 (C4AL insertion,
+    chr6:31,985,101-31,991,058). The C4BL insertion is 100% identical so one
+    reference covers both.
+    """
+    input:
+        config["chr6"]
+    output:
+        "resources/herv_k_c4.fa"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/herv_reference/extract.log"
+    shell:
+        "(samtools faidx {input} chr6:31985101-31991058 | "
+        "sed '1s/.*/\>HERV_K_C4/' > {output}) 2> {log}"
+
+
+rule herv_align_truth:
+    """
+    Align the HERV-K(C4) reference against a truth contig with minimap2.
+    Outputs a PAF file used by classify_c4 to locate HERV insertions.
+    """
+    input:
+        fasta="{truth_contig}/bwa_index/{truth_contig}.{truth_number}.fa",
+        herv="resources/herv_k_c4.fa"
+    output:
+        "{truth_contig}/herv_align/truth.{truth_number}.paf"
+    threads: 4
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/herv_align/truth.{truth_number}.log"
+    shell:
+        "minimap2 -c -x asm10 -t {threads} {input.herv} {input.fasta} "
+        "> {output} 2> {log}"
+
+
+rule herv_align_candidate:
+    """
+    Align the HERV-K(C4) reference against a candidate contig with minimap2.
+    Outputs a PAF file used by classify_c4 to locate HERV insertions.
+    """
+    input:
+        fasta="{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.fa",
+        herv="resources/herv_k_c4.fa"
+    output:
+        "{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.paf"
+    threads: 4
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.log"
+    shell:
+        "minimap2 -c -x asm10 -t {threads} {input.herv} {input.fasta} "
+        "> {output} 2> {log}"
+
+
 rule classify_c4:
     """
     Classify the C4 A/B and L/S types.
+    HERV-K(C4) insertions are detected from minimap2 PAF alignments rather
+    than k-mer probes, giving robust detection across the full ~6 kb body.
     """
     input:
         truth=lambda wildcards: expand(
@@ -107,9 +168,27 @@ rule classify_c4:
             type=["seq", "cons"],
             time_limit=config["mqlib_time_limits"],
             number=[0,1]
+        ),
+        truth_paf=lambda wildcards: expand(
+            "{truth_contig}/herv_align/truth.{truth_number}.paf",
+            truth_contig=wildcards.truth_contig,
+            truth_number=[1, 2]
+        ),
+        candidate_paf=lambda wildcards: expand(
+            "{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.paf",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            type=["seq", "cons"],
+            time_limit=config["mqlib_time_limits"],
+            number=[0,1]
         )
     output:
-        "{truth_contig}/evaluate/classification.{solver}.txt"
+        report(
+            "{truth_contig}/evaluate/classification.{solver}.txt",
+            caption="../report/classify_c4.rst",
+            category="C4 Classification",
+            subcategory="{truth_contig}",
+        )
     conda:
         "../envs/environment.yaml"
     log:
@@ -131,7 +210,12 @@ rule summarize_evaluations:
             truth_number=[1, 2]
         )
     output:
-        "{truth_contig}/evaluate/summary.{solver}_{type}.txt"
+        report(
+            "{truth_contig}/evaluate/summary.{solver}_{type}.txt",
+            caption="../report/summarize.rst",
+            category="Evaluation Summary",
+            subcategory="{truth_contig}",
+        )
     shell:
         """
         for f in {input}; do

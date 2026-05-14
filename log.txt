@@ -1,0 +1,86 @@
+
+------------------------------------------------------------
+Sender: LSF System <lsfadmin@node-13-25>
+Subject: Job 367982: <source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml --unlock> in cluster <farm22> Done
+
+Job <source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml --unlock> was submitted from host <qpg-gpu-01> by user <jc59> in cluster <farm22> at Wed May 13 18:52:09 2026
+Job was executed on host(s) <node-13-25>, in queue <normal>, as user <jc59> in cluster <farm22> at Wed May 13 18:52:09 2026
+</nfs/users/nfs_j/jc59> was used as the home directory.
+</nfs/users/nfs_j/jc59/schizophrenia_pilot> was used as the working directory.
+Started at Wed May 13 18:52:09 2026
+Terminated at Wed May 13 18:52:13 2026
+Results reported at Wed May 13 18:52:13 2026
+
+Your job looked like:
+
+------------------------------------------------------------
+# LSBATCH: User input
+source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml --unlock
+------------------------------------------------------------
+
+Successfully completed.
+
+Resource usage summary:
+
+    CPU time :                                   2.11 sec.
+    Max Memory :                                 82 MB
+    Average Memory :                             21.67 MB
+    Total Requested Memory :                     8000.00 MB
+    Delta Memory :                               7918.00 MB
+    Max Swap :                                   -
+    Max Processes :                              3
+    Max Threads :                                4
+    Run time :                                   3 sec.
+    Turnaround time :                            4 sec.
+
+The output (if any) is above this job summary.
+
+
+
+PS:
+
+Read file <./log.err> for stderr output of this job.
+
+
+------------------------------------------------------------
+Sender: LSF System <lsfadmin@node-14-14>
+Subject: Job 368029: <source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml> in cluster <farm22> Exited
+
+Job <source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml> was submitted from host <qpg-gpu-01> by user <jc59> in cluster <farm22> at Wed May 13 18:52:41 2026
+Job was executed on host(s) <node-14-14>, in queue <normal>, as user <jc59> in cluster <farm22> at Wed May 13 18:52:42 2026
+</nfs/users/nfs_j/jc59> was used as the home directory.
+</nfs/users/nfs_j/jc59/schizophrenia_pilot> was used as the working directory.
+Started at Wed May 13 18:52:42 2026
+Terminated at Wed May 13 19:54:58 2026
+Results reported at Wed May 13 19:54:58 2026
+
+Your job looked like:
+
+------------------------------------------------------------
+# LSBATCH: User input
+source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d /lustre/scratch127/qpg/schizophrenia/odgi_contigs/ -p --profile ./workflow/profiles/profile.yaml
+------------------------------------------------------------
+
+Exited with exit code 1.
+
+Resource usage summary:
+
+    CPU time :                                   17.31 sec.
+    Max Memory :                                 134 MB
+    Average Memory :                             124.78 MB
+    Total Requested Memory :                     8000.00 MB
+    Delta Memory :                               7866.00 MB
+    Max Swap :                                   -
+    Max Processes :                              10
+    Max Threads :                                12
+    Run time :                                   3735 sec.
+    Turnaround time :                            3737 sec.
+
+The output (if any) is above this job summary.
+
+
+
+PS:
+
+Read file <./log.err> for stderr output of this job.
+

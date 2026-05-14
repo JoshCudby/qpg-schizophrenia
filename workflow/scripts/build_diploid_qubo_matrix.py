@@ -108,7 +108,9 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     # Number of visits constraints
     weights = np.array([graph.nodes[nodes[2 * i]]["weight"] for i in range(V)])
     # term_scalings = np.array([int(np.log2(graph.nodes[nodes[2 * i]]["length"]+1)) for i in range(V)])
+    # term_scalings = term_scalings * V / np.sum(term_scalings) 
     term_scalings = np.array([1] * V)
+    
     for i in range(V):
         Q_weight_prime = np.ones((2, T, 2, 2, T, 2))
         for X, t, sigma in product(range(2), range(T), range(2)):

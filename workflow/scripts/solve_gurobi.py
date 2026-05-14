@@ -13,10 +13,8 @@ def gurobi_sample_qubo(qubo_matrix: np.ndarray, offset: int, time_limit: int):
         model_vars = model.addMVar(shape=qubo_matrix.shape[0], vtype=GRB.BINARY, name="x")
         model.setObjective(model_vars @ qubo_matrix @ model_vars, GRB.MINIMIZE)
         model.Params.BestObjStop = - offset
-        model.addConstr(model_vars @ qubo_matrix @ model_vars >= - offset)
         model.Params.TimeLimit = time_limit
         model.Params.MIPFocus = 1
-        model.Params.Cuts = 0
         model.optimize()
         with open(snakemake.output[0], 'w') as f:    
             f.write(f'{model.ObjVal}\n')

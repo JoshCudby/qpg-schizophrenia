@@ -52,6 +52,16 @@ def log_graph_breaks(paths):
                 print(f'Graph step {(path[i][1], path[i+1][1])} in path {idx} at step {i} not in graph edges')
 
 
+def log_paths(paths):
+    col_w = max(len(node) for path in paths for _, node in path) + 8
+    header = f"{'Path 0':<{col_w}}  Path 1"
+    print(header)
+    print('-' * len(header))
+    for (t0, n0), (t1, n1) in zip(paths[0], paths[1]):
+        left = f't={t0:>3}  {n0}'
+        print(f'{left:<{col_w}}  t={t1:>3}  {n1}')
+
+
 def log_visits(paths):
     node_dict = {node: 0 for node in list(graph.nodes)}
     node_dict['end'] = 0
@@ -82,7 +92,7 @@ elif snakemake.params[0] == "gurobi":
 else:
     raise Exception('Unknown solver')
 
-print(f'Energy: {energy}\n')
+
 with open(snakemake.output[0], 'w') as f:    
     for path in paths:
         for step in path:
@@ -90,6 +100,9 @@ with open(snakemake.output[0], 'w') as f:
         f.write('\n')
         print(path)
     
+
+print(f'Energy: {energy}\n')
+log_paths(paths)   
 log_graph_breaks(paths)
 log_visits(paths)
 

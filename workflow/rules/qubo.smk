@@ -1,3 +1,7 @@
+LARGE_MEM = 32000
+LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
+
+
 rule build_qubo_matrix:
     input:
         "{truth_contig}/minigraph_cov/sorted.gfa"
@@ -25,6 +29,9 @@ rule solve_mqlib:
         "../envs/environment.yaml"
     log:
         "logs/{truth_contig}/mqlib/mqlib_{time_limit}.log"
+    resources:
+        mem_mb_per_cpu=LARGE_MEM,
+        lsf_extra=LARGE_MEM_EXTRA_STRING
     shell:
         "MQLib -fQ {input} -h PALUBECKIS2004bMST2 -r {wildcards.time_limit} -ps > {output} 2> {log}"
 
@@ -42,6 +49,9 @@ rule solve_gurobi:
         stder="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
+    resources:
+        mem_mb_per_cpu=LARGE_MEM,
+        lsf_extra=LARGE_MEM_EXTRA_STRING
     script:
         "../scripts/solve_gurobi.py"
 

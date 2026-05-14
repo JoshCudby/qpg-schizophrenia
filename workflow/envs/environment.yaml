@@ -17,3 +17,4 @@ dependencies:
   - gurobi = 13.0.1
   - scipy = 1.17.1
   - biopython = 1.87
+  - minimap2 >=2.28
