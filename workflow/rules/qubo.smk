@@ -1,10 +1,30 @@
+import re
+
 LARGE_MEM = 32000
 LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
 
+def _parse_diagnostic_nodes(*diag_files):
+    """Return a deduplicated list of node IDs from c4/herv diagnostic txt files."""
+    seen = set()
+    nodes = []
+    for path in diag_files:
+        with open(path) as fh:
+            for line in fh:
+                for match in re.finditer(r"nodes=\[([^\]]+)\]", line):
+                    for raw in match.group(1).split(","):
+                        n = raw.strip().strip("'\"")
+                        if n and n not in seen:
+                            seen.add(n)
+                            nodes.append(n)
+    return nodes
+
+
 rule build_qubo_matrix:
     input:
-        "{truth_contig}/minigraph_cov/sorted.gfa"
+        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
         pickle="{truth_contig}/qubo_matrix/qubo_data.pkl",
         mqlib="{truth_contig}/qubo_matrix/mqlib_input.txt"
@@ -14,7 +34,10 @@ rule build_qubo_matrix:
         stdout="logs/{truth_contig}/qubo_matrix/qubo_matrix.log",
         stder="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
     params:
-        config["coverage"]
+        coverage=config["coverage"],
+        diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
+            input.c4_diag, input.herv_diag
+        ),
     script:
         "../scripts/build_diploid_qubo_matrix.py"
 

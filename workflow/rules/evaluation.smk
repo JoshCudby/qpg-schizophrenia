@@ -90,25 +90,6 @@ rule stats:
         "../scripts/candidate_stats.py"
 
 
-rule extract_herv_reference:
-    """
-    Extract the HERV-K(C4) body sequence from GRCh38 chr6 (C4AL insertion,
-    chr6:31,985,101-31,991,058). The C4BL insertion is 100% identical so one
-    reference covers both.
-    """
-    input:
-        config["chr6"]
-    output:
-        "resources/herv_k_c4.fa"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        "logs/herv_reference/extract.log"
-    shell:
-        "(samtools faidx {input} chr6:31985101-31991058 | "
-        "sed '1s/.*/\>HERV_K_C4/' > {output}) 2> {log}"
-
-
 rule herv_align_truth:
     """
     Align the HERV-K(C4) reference against a truth contig with minimap2.
@@ -166,7 +147,7 @@ rule classify_c4:
             truth_contig=wildcards.truth_contig,
             solver=wildcards.solver,
             type=["seq", "cons"],
-            time_limit=config["mqlib_time_limits"],
+            time_limit=config["time_limits"],
             number=[0,1]
         ),
         truth_paf=lambda wildcards: expand(
@@ -179,7 +160,7 @@ rule classify_c4:
             truth_contig=wildcards.truth_contig,
             solver=wildcards.solver,
             type=["seq", "cons"],
-            time_limit=config["mqlib_time_limits"],
+            time_limit=config["time_limits"],
             number=[0,1]
         )
     output:
@@ -200,15 +181,16 @@ rule classify_c4:
 
 rule summarize_evaluations:
     input:
-        lambda wildcards: expand(
+        evals=lambda wildcards: expand(
             "{truth_contig}/evaluate/{solver}_eval_{type}.{time_limit}.{number}.{truth_contig}.{truth_number}.txt",
             truth_contig=wildcards.truth_contig,
             solver=wildcards.solver,
             type=wildcards.type,
-            time_limit=config["mqlib_time_limits"],
+            time_limit=config["time_limits"],
             number=[0, 1],
             truth_number=[1, 2]
-        )
+        ),
+        classification="{truth_contig}/evaluate/classification.{solver}.txt",
     output:
         report(
             "{truth_contig}/evaluate/summary.{solver}_{type}.txt",
@@ -216,11 +198,10 @@ rule summarize_evaluations:
             category="Evaluation Summary",
             subcategory="{truth_contig}",
         )
-    shell:
-        """
-        for f in {input}; do
-            echo "$f"
-            cat "$f"
-            echo
-        done > {output}
-        """
+    log:
+        stdout="logs/{truth_contig}/evaluate/summarize.{solver}_{type}.log",
+        stderr="logs/{truth_contig}/evaluate/summarize.{solver}_{type}.err",
+    params:
+        time_limits=config["time_limits"],
+    script:
+        "../scripts/summarize_evaluations.py"

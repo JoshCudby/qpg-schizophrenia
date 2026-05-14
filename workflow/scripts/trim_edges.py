@@ -84,7 +84,7 @@ def count_valid_routes(node, edge, edge_in, edge_out, min_node_depth, min_edge_d
     return route_in, route_out
 
 
-def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out):
+def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out, protected):
     for n in sorted(node):
         if not (route_in.get(n, 0) and route_out.get(n, 0)):
             continue
@@ -94,6 +94,8 @@ def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out):
                 continue
             n1, n2, EC = edge_info(edge[e])
             if n1 is None:
+                continue
+            if n1 in protected or n2 in protected:
                 continue
             if (EC == 0 and
                     route_in.get(n1, 0) and route_out.get(n1, 0) and
@@ -108,6 +110,8 @@ def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out):
             n1, n2, EC = edge_info(edge[e])
             if n1 is None:
                 continue
+            if n1 in protected or n2 in protected:
+                continue
             if (EC == 0 and
                     route_in.get(n1, 0) and route_out.get(n1, 0) and
                     route_in.get(n2, 0) and route_out.get(n2, 0)):
@@ -117,8 +121,10 @@ def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out):
 
 
 def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
-                        level, min_node_depth, min_edge_depth):
+                        level, min_node_depth, min_edge_depth, protected):
     for n in sorted(node):
+        if n in protected:
+            continue
         if route_in.get(n, 0) or route_out.get(n, 0):
             continue
 
@@ -194,7 +200,7 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
         node[n] = None
 
 
-def merge_linear_chains(node, edge, edge_in, edge_out):
+def merge_linear_chains(node, edge, edge_in, edge_out, protected):
     _L_PP = re.compile(r'^L\t\S+\t\+\t\S+\t\+')
     _L_N2 = re.compile(r'^L\t\S+\t[+-]\t(\S+)\t[+-]')
 
@@ -202,6 +208,8 @@ def merge_linear_chains(node, edge, edge_in, edge_out):
         merged = False
         for n1 in sorted(node):
             if node[n1] is None:
+                continue
+            if n1 in protected:
                 continue
 
             # Find the single active out-edge of n1
@@ -216,7 +224,7 @@ def merge_linear_chains(node, edge, edge_in, edge_out):
                         n2 = m.group(1)
                     n1_out += 1
 
-            if n1_out != 1 or n2 is None:
+            if n1_out != 1 or n2 is None or n2 in protected:
                 continue
 
             # Find the single active in-edge of n2
@@ -286,14 +294,16 @@ def merge_linear_chains(node, edge, edge_in, edge_out):
 
 
 def main():
-    level = snakemake.params[0]
-    min_node_depth = snakemake.params[1]
-    min_edge_depth = snakemake.params[2]
+    level          = snakemake.params.level           # type: ignore[name-defined]
+    min_node_depth = snakemake.params.node_depth      # type: ignore[name-defined]
+    min_edge_depth = snakemake.params.edge_depth      # type: ignore[name-defined]
+    protected      = set(snakemake.params.diagnostic_nodes)  # type: ignore[name-defined]
 
     print(f"level={level} min_node_depth={min_node_depth} min_edge_depth={min_edge_depth}",
           file=sys.stderr)
+    print(f"protected nodes: {sorted(protected)}", file=sys.stderr)
 
-    with open(snakemake.input[0], 'r') as f:
+    with open(snakemake.input.gfa, 'r') as f:  # type: ignore[name-defined]
         lines = f.readlines()
     node, edge, edge_in, edge_out = parse_gfa(lines)
 
@@ -307,14 +317,14 @@ def main():
     route_in, route_out = count_valid_routes(
         node, edge, edge_in, edge_out, min_node_depth, min_edge_depth)
 
-    cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out)
+    cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out, protected)
 
     if level > 1:
         cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
-                            level, min_node_depth, min_edge_depth)
-        merge_linear_chains(node, edge, edge_in, edge_out)
+                            level, min_node_depth, min_edge_depth, protected)
+        merge_linear_chains(node, edge, edge_in, edge_out, protected)
 
-    with open(snakemake.output[0], 'w') as f:
+    with open(snakemake.output[0], 'w') as f:  # type: ignore[name-defined]
         f.write("H\tVN:Z:1.0\n")
         for n in sorted(node):
             if node[n] is not None:

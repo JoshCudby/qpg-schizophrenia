@@ -119,8 +119,6 @@ def process_sam(sam_path, rseq):
             # Process CIGAR operations
             qpos    = 0
             qstart  = -1
-            left_H  = 0
-            right_S = 0
 
             for length, op in parse_cigar(cigar):
                 if op == "M":
@@ -156,16 +154,11 @@ def process_sam(sam_path, rseq):
                     qpos += length
 
                 elif op == "S":
-                    if qstart == -1:
-                        pass    # left soft-clip
-                    else:
-                        right_S = length
                     qpos += length
 
                 elif op == "H":
-                    if qstart == -1:
-                        left_H = length
-
+                    pass
+                        
                 else:
                     print(f"Unexpected CIGAR op {op}", file=sys.stderr)
 

@@ -10,7 +10,7 @@ import networkx as nx
 def estimate_copy_numbers(gfa: gfapy.Gfa):
     "Convert the SC field from a gfa to copy number estimates"
     return [
-        int(segment_line.get("SC") / snakemake.params[0] + 0.65) 
+        int(segment_line.get("SC") / snakemake.params.coverage + 0.65) 
         for segment_line in gfa.segments
     ]
 
@@ -87,7 +87,6 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     offset += 2 * T * lambda_t    
     
     # Traverse graph edges constraints
-    
     Q_graph_prime = np.zeros((V+1, 2, V+1, 2))
     for (node1, node2) in graph.edges:
         node1idx = nodes.index(node1)
@@ -110,6 +109,11 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     # term_scalings = np.array([int(np.log2(graph.nodes[nodes[2 * i]]["length"]+1)) for i in range(V)])
     # term_scalings = term_scalings * V / np.sum(term_scalings) 
     term_scalings = np.array([1] * V)
+    # Weight the diagnostic nodes more strongly
+    print(nodes)
+    for node_name in snakemake.params.diagnostic_nodes:
+        print(f'Increasing weight on node {node_name}')
+        term_scalings[nodes.index(node_name + '_+') // 2] *= 5
     
     for i in range(V):
         Q_weight_prime = np.ones((2, T, 2, 2, T, 2))

@@ -2,13 +2,12 @@
 Search the C4 pangenome graph for diagnostic amino-acid motifs, including
 sequences that span node boundaries.
 
-Path lines are intentionally stripped before odgi unchop, so this script
-works directly from the graph topology (S and L lines).  From each node it
-follows edges, collecting sequence up to MAX_WINDOW bp, then searches all
-6 reading frames for the target motifs.
+Output (one line per tier-1 motif):
+  ok\t<label>\tnodes=[n1,n2,...]
+  fail\t<label>
 
-Fails (sys.exit 1) if either primary tier-1 motif is absent, blocking the
-downstream minigraph_cov step.
+Tier-2 (fallback) motifs are logged but not written to the output file.
+Exits with code 1 if any tier-1 motif is absent.
 """
 
 import sys
@@ -16,20 +15,18 @@ from collections import defaultdict
 from Bio.Seq import Seq
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")  # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")  # type: ignore[name-defined]
-    gfa_path = snakemake.input[0]             # type: ignore[name-defined]
-    out_path  = snakemake.output[0]           # type: ignore[name-defined]
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    gfa_path = snakemake.input[0]              # type: ignore[name-defined]
+    out_path  = snakemake.output[0]            # type: ignore[name-defined]
 except NameError:
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("gfa",  help="path-free GFA (alfapang.final.gfa)")
-    p.add_argument("out",  help="output report file")
+    p.add_argument("gfa", help="path-free GFA (alfapang.final.gfa)")
+    p.add_argument("out", help="output diagnostic file")
     _args    = p.parse_args()
     gfa_path = _args.gfa
     out_path  = _args.out
-
-print('Starting verify_c4_graph.py')
 
 PRIMARY   = {"LSPVIH": "C4B", "PCPVLD": "C4A"}
 SECONDARY = {"HLLR": "C4B-fallback", "DDVL": "C4A-fallback"}
@@ -58,6 +55,8 @@ with open(gfa_path) as f:
             adj[(s, so)].append((d, do))
             adj[(d, rc_orient(do))].append((s, rc_orient(so)))
 
+print(f"Graph: {len(nodes)} nodes,  search window: {MAX_WINDOW} bp")
+
 
 def get_seq(nid, orient):
     seq = nodes[nid]
@@ -74,7 +73,6 @@ def _contains_motif(seq, motif):
     return False
 
 
-# ── Search for AA motif across all windows ────────────────────────────────────
 def find_in_graph(motif):
     """
     Return a deduplicated list of node-path tuples where motif is found.
@@ -86,7 +84,6 @@ def find_in_graph(motif):
     seen = set()
     hits = []
 
-    # Single-node check
     for nid in nodes:
         for orient in ('+', '-'):
             if _contains_motif(get_seq(nid, orient), motif):
@@ -95,7 +92,6 @@ def find_in_graph(motif):
                     seen.add(key)
                     hits.append([nid])
 
-    # Two-node junction check: last MAX_WINDOW of n1 + first MAX_WINDOW of n2
     for (n1, o1), neighbors in adj.items():
         for (n2, o2) in neighbors:
             junction = get_seq(n1, o1)[-MAX_WINDOW:] + get_seq(n2, o2)[:MAX_WINDOW]
@@ -108,38 +104,45 @@ def find_in_graph(motif):
     return hits
 
 
-# ── Report ────────────────────────────────────────────────────────────────────
-lines = [
-    f"C4 diagnostic check — {gfa_path}",
-    f"Graph: {len(nodes)} nodes,  search window: {MAX_WINDOW} bp",
-    "",
-]
-
+# ── Search and report ─────────────────────────────────────────────────────────
+output_lines   = []
 missing_primary = []
-for motif, label in {**PRIMARY, **SECONDARY}.items():
-    is_primary = motif in PRIMARY
-    tier = "tier-1" if is_primary else "tier-2"
+
+for motif, label in PRIMARY.items():
+    hits = find_in_graph(motif)
+    if hits:
+        seen_nodes = set()
+        unique_nodes = []
+        for node_path in hits:
+            for n in node_path:
+                if n not in seen_nodes:
+                    seen_nodes.add(n)
+                    unique_nodes.append(n)
+            print(f"  ok    {motif:<8} ({label}, tier-1)  nodes={node_path}")
+        line_out = f"ok\t{label}\tnodes=[{','.join(unique_nodes)}]"
+    else:
+        print(f"  FAIL  {motif:<8} ({label}, tier-1)  not found in graph")
+        missing_primary.append(motif)
+        line_out = f"fail\t{label}"
+    output_lines.append(line_out)
+
+for motif, label in SECONDARY.items():
     hits = find_in_graph(motif)
     if hits:
         for node_path in hits:
-            lines.append(f"  ok    {motif:<8} ({label}, {tier})  nodes={node_path}")
+            print(f"  ok    {motif:<8} ({label}, tier-2)  nodes={node_path}")
     else:
-        tag = "FAIL" if is_primary else "warn"
-        lines.append(f"  {tag}  {motif:<8} ({label}, {tier})  not found in graph")
-        if is_primary:
-            missing_primary.append(motif)
+        print(f"  warn  {motif:<8} ({label}, tier-2)  not found in graph")
 
-lines.append("")
+print()
 if missing_primary:
-    lines.append(f"FAIL — primary motif(s) missing: {missing_primary}")
-    lines.append("Graph simplification destroyed a key C4 isotypic diagnostic site.")
+    print(f"FAIL — primary motif(s) missing: {missing_primary}")
 else:
-    lines.append("PASS — all primary C4 diagnostic motifs present.")
+    print("PASS — all primary C4 diagnostic motifs present.")
 
-report = "\n".join(lines)
-print(report)
 with open(out_path, "w") as fh:
-    fh.write(report + "\n")
+    for line in output_lines:
+        fh.write(line + "\n")
 
 if missing_primary:
     sys.exit(1)
