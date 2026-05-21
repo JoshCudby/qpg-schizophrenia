@@ -3,21 +3,33 @@ import re
 
 sys.stdout = open(snakemake.log[0], "w")
 sys.stderr = open(snakemake.log[1], "w")
-print('Starting trim_edges.py')
 
 
-def parse_gfa(lines):
-    node = {}      # node name -> S line
-    edge = []      # L lines (entries set to None when culled)
-    edge_in = {}   # node name -> list of edge indices entering the node
-    edge_out = {}  # node name -> list of edge indices leaving the node
+_EDGE_RE = re.compile(r'^L\t(\S+)\t[+-]\t(\S+)\t[+-].*EC:i:(\d+)')
+_NODE_SC_RE = re.compile(r'SC:f:(\d+(?:\.\d+)?)')
+_L_PLUS_PLUS = re.compile(r'^L\t\S+\t\+\t\S+\t\+')
+_L_DST_NAME = re.compile(r'^L\t\S+\t[+-]\t(\S+)\t[+-]')
+
+
+def parse_gfa(lines: list[str]) -> tuple[dict, list, dict, dict]:
+    """Parse GFA lines into mutable node and edge data structures.
+
+    Returns:
+        node: dict mapping node name to its S-line string (or None if culled).
+        edge: list of L-line strings (entry set to None when culled).
+        edge_in: dict mapping node name to list of edge indices entering it.
+        edge_out: dict mapping node name to list of edge indices leaving it.
+    """
+    node = {}
+    edge = []
+    edge_in = {}
+    edge_out = {}
 
     for line in lines:
         line = line.rstrip('\n')
         if re.match(r'^S\t', line):
             parts = line.split('\t')
-            name = parts[1]
-            node[name] = line
+            node[parts[1]] = line
         elif re.match(r'^L\t', line):
             parts = line.split('\t')
             n1, s1, n2, s2 = parts[1], parts[2], parts[3], parts[4]
@@ -35,23 +47,31 @@ def parse_gfa(lines):
     return node, edge, edge_in, edge_out
 
 
-_EDGE_RE = re.compile(r'^L\t(\S+)\t[+-]\t(\S+)\t[+-].*EC:i:(\d+)')
-_NODE_SC_RE = re.compile(r'SC:f:(\d+(?:\.\d+)?)')
-
-
-def edge_info(edge_line):
+def edge_info(edge_line: str) -> tuple[str | None, str | None, int | None]:
+    """Extract source node, destination node, and EC count from an L-line."""
     m = _EDGE_RE.search(edge_line)
     if m:
         return m.group(1), m.group(2), int(m.group(3))
     return None, None, None
 
 
-def node_depth(node_line):
+def node_depth(node_line: str) -> float:
+    """Return the SC sequence coverage value from an S-line, or 0.0 if absent."""
     m = _NODE_SC_RE.search(node_line)
     return float(m.group(1)) if m else 0.0
 
 
-def count_valid_routes(node, edge, edge_in, edge_out, min_node_depth, min_edge_depth):
+def count_valid_routes(
+    node: dict, edge: list, edge_in: dict, edge_out: dict,
+    min_node_depth: float, min_edge_depth: int
+) -> tuple[dict, dict]:
+    """Count valid incoming and outgoing edges for each node above depth thresholds.
+
+    An edge is valid when both its endpoint nodes meet min_node_depth and its
+    EC tag meets min_edge_depth.
+
+    Returns route_in and route_out dicts mapping node name to valid edge count.
+    """
     route_in = {}
     route_out = {}
 
@@ -62,66 +82,72 @@ def count_valid_routes(node, edge, edge_in, edge_out, min_node_depth, min_edge_d
         for e in edge_in.get(n, []):
             if edge[e] is None:
                 continue
-            n1, n2, EC = edge_info(edge[e])
+            n1, n2, ec = edge_info(edge[e])
             if n1 is None:
                 continue
             d1 = node_depth(node[n1]) if n1 in node else 0.0
             d2 = node_depth(node[n2]) if n2 in node else 0.0
-            if d1 >= min_node_depth and d2 >= min_node_depth and EC >= min_edge_depth:
+            if d1 >= min_node_depth and d2 >= min_node_depth and ec >= min_edge_depth:
                 route_in[n] += 1
 
         for e in edge_out.get(n, []):
             if edge[e] is None:
                 continue
-            n1, n2, EC = edge_info(edge[e])
+            n1, n2, ec = edge_info(edge[e])
             if n1 is None:
                 continue
             d1 = node_depth(node[n1]) if n1 in node else 0.0
             d2 = node_depth(node[n2]) if n2 in node else 0.0
-            if d1 >= min_node_depth and d2 >= min_node_depth and EC >= min_edge_depth:
+            if d1 >= min_node_depth and d2 >= min_node_depth and ec >= min_edge_depth:
                 route_out[n] += 1
 
     return route_in, route_out
 
 
-def cull_zero_count_edges(node, edge, edge_in, edge_out, route_in, route_out, protected):
+def cull_zero_count_edges(
+    node: dict, edge: list, edge_in: dict, edge_out: dict,
+    route_in: dict, route_out: dict, protected: set
+) -> None:
+    """Remove edges with EC=0 where both endpoints have valid alternative routes.
+
+    Only removes an edge when both its source and destination nodes each still
+    have at least one valid in-edge and one valid out-edge after removal,
+    ensuring no node becomes isolated. Protected nodes are never involved.
+    """
     for n in sorted(node):
         if not (route_in.get(n, 0) and route_out.get(n, 0)):
             continue
 
-        for e in edge_in.get(n, []):
+        for e in edge_in.get(n, []) + edge_out.get(n, []):
             if edge[e] is None:
                 continue
-            n1, n2, EC = edge_info(edge[e])
+            n1, n2, ec = edge_info(edge[e])
             if n1 is None:
                 continue
             if n1 in protected or n2 in protected:
                 continue
-            if (EC == 0 and
+            if (ec == 0 and
                     route_in.get(n1, 0) and route_out.get(n1, 0) and
                     route_in.get(n2, 0) and route_out.get(n2, 0)):
                 print(f"Cull edge {n1} to {n2}", file=sys.stderr)
-                print(f"IN: {e} {edge[e]}", file=sys.stderr)
-                edge[e] = None
-
-        for e in edge_out.get(n, []):
-            if edge[e] is None:
-                continue
-            n1, n2, EC = edge_info(edge[e])
-            if n1 is None:
-                continue
-            if n1 in protected or n2 in protected:
-                continue
-            if (EC == 0 and
-                    route_in.get(n1, 0) and route_out.get(n1, 0) and
-                    route_in.get(n2, 0) and route_out.get(n2, 0)):
-                print(f"Cull edge {n1} to {n2}", file=sys.stderr)
-                print(f"OUT: {e} {edge[e]}", file=sys.stderr)
+                print(f"Edge: {e} {edge[e]}", file=sys.stderr)
                 edge[e] = None
 
 
-def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
-                        level, min_node_depth, min_edge_depth, protected):
+def cull_isolated_nodes(
+    node: dict, edge: list, edge_in: dict, edge_out: dict,
+    route_in: dict, route_out: dict,
+    level: int, min_node_depth: float, min_edge_depth: int, protected: set
+) -> None:
+    """Remove nodes that have no valid routes in or out, with configurable aggressiveness.
+
+    A node is a candidate for removal when route_in and route_out are both
+    zero. The level parameter controls how strictly the surrounding graph must
+    still be connected after removal:
+      level == 2: all in-neighbours and all out-neighbours must retain routes
+      level == 3: at least one side (in or out) must retain routes
+      level > 3:  always cull (most permissive)
+    """
     for n in sorted(node):
         if n in protected:
             continue
@@ -142,7 +168,7 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
             for e_out in edge_out.get(outer_n1, []):
                 if edge[e_out] is None:
                     continue
-                en1, en2, eEC = edge_info(edge[e_out])
+                en1, en2, eec = edge_info(edge[e_out])
                 if en1 is None:
                     continue
                 if en1 == n:
@@ -150,7 +176,7 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
                     continue
                 d1 = node_depth(node[en1]) if en1 in node else 0.0
                 d2 = node_depth(node[en2]) if en2 in node else 0.0
-                if d1 >= min_node_depth and d2 >= min_node_depth and eEC >= min_edge_depth:
+                if d1 >= min_node_depth and d2 >= min_node_depth and eec >= min_edge_depth:
                     in_ok = True
             if not in_ok:
                 all_in_ok = False
@@ -166,7 +192,7 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
             for e_in in edge_in.get(outer_n2, []):
                 if edge[e_in] is None:
                     continue
-                en1, en2, eEC = edge_info(edge[e_in])
+                en1, en2, eec = edge_info(edge[e_in])
                 if en1 is None:
                     continue
                 if en2 == n:
@@ -174,17 +200,17 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
                     continue
                 d1 = node_depth(node[en1]) if en1 in node else 0.0
                 d2 = node_depth(node[en2]) if en2 in node else 0.0
-                if d1 >= min_node_depth and d2 >= min_node_depth and eEC >= min_edge_depth:
+                if d1 >= min_node_depth and d2 >= min_node_depth and eec >= min_edge_depth:
                     out_ok = True
             if not out_ok:
                 all_out_ok = False
 
         if level > 3:
-            pass  # most permissive: always cull
+            pass
         elif level > 2:
             if not (all_in_ok or all_out_ok):
                 continue
-        else:  # level == 2
+        else:
             if not (all_in_ok and all_out_ok):
                 continue
 
@@ -200,76 +226,76 @@ def cull_isolated_nodes(node, edge, edge_in, edge_out, route_in, route_out,
         node[n] = None
 
 
-def merge_linear_chains(node, edge, edge_in, edge_out, protected):
-    _L_PP = re.compile(r'^L\t\S+\t\+\t\S+\t\+')
-    _L_N2 = re.compile(r'^L\t\S+\t[+-]\t(\S+)\t[+-]')
+def merge_linear_chains(node: dict, edge: list, edge_in: dict, edge_out: dict,
+                        protected: set) -> None:
+    """Merge adjacent nodes connected by a single ++ edge into one longer node.
 
+    Repeatedly scans for nodes with exactly one outgoing ++ edge leading to a
+    node with exactly one incoming edge, concatenating their sequences and
+    updating KC/LN/SC tags. Stops when no further merges are possible.
+    """
     while True:
         merged = False
         for n1 in sorted(node):
-            if node[n1] is None:
-                continue
-            if n1 in protected:
+            if node[n1] is None or n1 in protected:
                 continue
 
-            # Find the single active out-edge of n1
-            n1_out = 0
+            n1_out_count = 0
             n2 = None
             e_out = None
             for e in edge_out.get(n1, []):
                 if edge[e] is not None:
                     e_out = e
-                    m = _L_N2.match(edge[e])
+                    m = _L_DST_NAME.match(edge[e])
                     if m:
                         n2 = m.group(1)
-                    n1_out += 1
+                    n1_out_count += 1
 
-            if n1_out != 1 or n2 is None or n2 in protected:
+            if n1_out_count != 1 or n2 is None or n2 in protected:
                 continue
 
-            # Find the single active in-edge of n2
-            n2_in = 0
+            n2_in_count = 0
             e_in = None
             for e in edge_in.get(n2, []):
                 if edge[e] is not None:
                     e_in = e
-                    n2_in += 1
+                    n2_in_count += 1
 
-            if n2_in != 1 or e_in != e_out:
+            if n2_in_count != 1 or e_in != e_out:
                 continue
 
-            if not _L_PP.match(edge[e_in]):
+            if not _L_PLUS_PLUS.match(edge[e_in]):
                 continue
 
             print(f"Merge {n1} -> {n2}", file=sys.stderr)
 
-            N1 = node[n1].split('\t')
-            N2 = node[n2].split('\t')
-            N1[2] += N2[2]  # concatenate sequences
+            n1_fields = node[n1].split('\t')
+            n2_fields = node[n2].split('\t')
+            n1_fields[2] += n2_fields[2]
 
-            SC_pos = 0
-            LN = 0
-            KC = 0
-            for i in range(3, len(N1)):
-                if N1[i].startswith('LN:'):
-                    LN = len(N1[2])
-                    N1[i] = f"LN:i:{LN}"
-                elif N1[i].startswith('KC:'):
-                    m1 = re.search(r'KC:i:(\d+)', N1[i])
-                    KC = int(m1.group(1)) if m1 else 0
-                    for tag in N2[3:]:
+            sc_field_idx = 0
+            merged_ln = 0
+            merged_kc = 0
+            for i in range(3, len(n1_fields)):
+                if n1_fields[i].startswith('LN:'):
+                    merged_ln = len(n1_fields[2])
+                    n1_fields[i] = f"LN:i:{merged_ln}"
+                elif n1_fields[i].startswith('KC:'):
+                    m1 = re.search(r'KC:i:(\d+)', n1_fields[i])
+                    merged_kc = int(m1.group(1)) if m1 else 0
+                    for tag in n2_fields[3:]:
                         if tag.startswith('KC:'):
                             m2 = re.search(r'KC:i:(\d+)', tag)
                             if m2:
-                                KC += int(m2.group(1))
-                    N1[i] = f"KC:i:{KC}"
-                elif 'SC:' in N1[i]:
-                    SC_pos = i
+                                merged_kc += int(m2.group(1))
+                    n1_fields[i] = f"KC:i:{merged_kc}"
+                elif 'SC:' in n1_fields[i]:
+                    sc_field_idx = i
 
-            if SC_pos and LN > 0:
-                N1[SC_pos] = f"SC:f:{KC / LN}"
+            if sc_field_idx and merged_ln > 0:
+                n1_fields[sc_field_idx] = f"SC:f:{merged_kc / merged_ln}"
 
-            node[n1] = '\t'.join(N1)
+            node[n1] = '\t'.join(n1_fields)
 
             edge[e_in] = None
             edge_out[n1] = []
@@ -277,12 +303,12 @@ def merge_linear_chains(node, edge, edge_in, edge_out, protected):
             for e in edge_out.get(n2, []):
                 if edge[e] is None:
                     continue
-                E = edge[e].split('\t')
-                if E[1] == n2:
-                    E[1] = n1
+                edge_fields = edge[e].split('\t')
+                if edge_fields[1] == n2:
+                    edge_fields[1] = n1
                 else:
-                    E[3] = n1
-                edge[e] = '\t'.join(E)
+                    edge_fields[3] = n1
+                edge[e] = '\t'.join(edge_fields)
                 edge_out[n1].append(e)
 
             node[n2] = None
@@ -294,6 +320,7 @@ def merge_linear_chains(node, edge, edge_in, edge_out, protected):
 
 
 def main():
+    """Trim and simplify a GFA graph by culling low-evidence edges and nodes."""
     level          = snakemake.params.level           # type: ignore[name-defined]
     min_node_depth = snakemake.params.node_depth      # type: ignore[name-defined]
     min_edge_depth = snakemake.params.edge_depth      # type: ignore[name-defined]

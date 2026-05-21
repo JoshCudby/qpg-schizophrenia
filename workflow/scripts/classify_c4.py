@@ -35,26 +35,23 @@ from Bio.Seq import Seq
 import argparse
 from collections import Counter
 
-# ── Amino-acid diagnostic signatures ──────────────────────────────────────
-# Primary (positions 1120-1125, Lögdberg et al. / C4Investigator paper):
-#   6-mers are highly specific — false-positive rate ~1 in 64 M vs ~1 in 160 K
-#   for the 4-mers below.
-C4A_AA_PRIMARY = "PCPVLD"   # C4A isotypic hexapeptide
-C4B_AA_PRIMARY = "LSPVIH"   # C4B isotypic hexapeptide
+# Primary 6-mer AA signatures (positions 1120-1125, Lögdberg et al. / C4Investigator paper).
+# False-positive rate ~1 in 64 M vs ~1 in 160 K for the 4-mer fallbacks.
+C4A_AA_PRIMARY = "PCPVLD"
+C4B_AA_PRIMARY = "LSPVIH"
 
-# Fallback (exon 26 tetrapeptide, Yu et al. / Dodds et al.):
-#   Useful if the primary site carries an unusual allele.
+# Fallback 4-mer AA signatures (exon 26 tetrapeptide, Yu et al. / Dodds et al.).
+# Used when the primary site carries an unusual allele.
 C4A_AA_FALLBACK = "DDVL"
 C4B_AA_FALLBACK = "HLLR"
 
-# ── Nucleotide fallback motifs (diagnostic only) ───────────────────────────
+# Nucleotide fallback motifs (diagnostic only, not used for primary classification).
 C4A_NT_MOTIFS = ["GACGATGTGCTG", "GACGACGTGCTG"]
 C4B_NT_MOTIFS = ["CATCTGCTGCGG", "CACCTTCTGCGG"]
 
-# ── HERV-K(C4) LTR probes — fallback for CLI use without a PAF file ───────
-# Primary detection uses minimap2 PAF alignment against the full ~6 kb HERV
-# body (GRCh38 chr6:31,985,101-31,991,058). These LTR k-mer probes are kept
-# as a fallback when running classify_c4.py directly without --paf files.
+# LTR k-mer probes — fallback HERV detection when no PAF file is available.
+# Primary detection uses minimap2 PAF alignment against the full ~6 kb HERV body
+# (GRCh38 chr6:31,985,101-31,991,058).
 HERV_PROBES = [
     "TGTGGAATGTGTGTCAGTTTAGG",   # original 23-mer (most specific)
     "TGTGGAATGTGTGTCAG",          # 17-mer
@@ -62,19 +59,15 @@ HERV_PROBES = [
     "AATGTGTGTCAGT",               # 13-mer (3′ anchor)
 ]
 
-# ── PAF-based HERV detection thresholds ───────────────────────────────────
-HERV_PAF_MIN_ALN_LEN  = 3_000   # minimum aligned length in contig (bp)
-HERV_PAF_MIN_IDENTITY = 0.75    # minimum fractional identity (matches/block)
+HERV_PAF_MIN_ALN_LEN  = 3_000
+HERV_PAF_MIN_IDENTITY = 0.75
 
-# Distance window (bp) from an isotypic hit to its paired HERV centroid.
 # HERV sits in intron 9 (~20% into the gene); the isotypic site is in exon 26
 # (~58% into the gene).  For a fwd-strand gene the HERV is upstream of the
 # isotypic hit (negative delta); for rc it is downstream (positive delta).
 HERV_MIN_DIST =  3_000
 HERV_MAX_DIST = 30_000
 
-
-# ── Core helpers ───────────────────────────────────────────────────────────
 
 def all_six_frames(seq_str: str) -> list[str]:
     """Return translated protein strings for all 6 reading frames."""
@@ -116,7 +109,7 @@ def find_aa_hits(seq_str: str, aa_motif: str) -> list[tuple[str, int, int]]:
 
 
 def count_aa_hits(seq_str: str, aa_motif: str) -> int:
-    """Count occurrences of *aa_motif* across all 6 reading frames."""
+    """Count occurrences of aa_motif across all 6 reading frames."""
     return len(find_aa_hits(seq_str, aa_motif))
 
 
@@ -136,7 +129,7 @@ def count_nt_hits(seq_str: str, motifs: list[str]) -> int:
 
 
 def _hamming_hit(text: str, pattern: str, max_mm: int) -> int:
-    """Return position of first match within *max_mm* mismatches, or -1."""
+    """Return position of first match within max_mm mismatches, or -1."""
     m = len(pattern)
     for i in range(len(text) - m + 1):
         if sum(a != b for a, b in zip(text[i:i + m], pattern)) <= max_mm:
@@ -157,7 +150,7 @@ def herv_cluster_positions(seq_str: str, max_mismatches: int = 2,
     rc  = str(Seq(seq).reverse_complement())
     n   = len(seq_str)
 
-    pos_mm: list[tuple[int, int]] = []   # (position, mismatch_count)
+    pos_mm: list[tuple[int, int]] = []
     for probe in HERV_PROBES:
         p = probe.upper()
         m = len(p)
@@ -180,11 +173,9 @@ def herv_cluster_positions(seq_str: str, max_mismatches: int = 2,
         else:
             groups[-1].append((pos, mm))
 
-    # A single probe hit in a cluster can be coincidental sequence similarity.
-    # Reject a sole single-hit cluster only when the hit is weak (≥2 mm).
-    # A lone hit with ≤1 mm is high-confidence (one LTR may be truncated or
-    # absent in an incomplete assembly); keep it and let the distance pairing
-    # with the isotypic site provide the second layer of validation.
+    # A lone weak hit (≥2 mm) is likely coincidental; a lone strong hit (≤1 mm)
+    # may represent a truncated LTR and is kept — the isotypic pairing provides
+    # the second layer of validation.
     if len(groups) == 1 and len(groups[0]) < 2:
         best_mm = min(mm for _, mm in groups[0])
         if best_mm >= 2:
@@ -195,18 +186,16 @@ def herv_cluster_positions(seq_str: str, max_mismatches: int = 2,
 
 def count_herv_insertions(seq_str: str, max_mismatches: int = 2,
                            cluster_dist: int = 10_000) -> int:
+    """Return the number of HERV-K(C4) insertion clusters in the sequence."""
     return len(herv_cluster_positions(seq_str, max_mismatches, cluster_dist))
 
-
-# ── PAF-based HERV detection ───────────────────────────────────────────────
 
 def parse_paf(paf_path: str) -> dict[str, list[tuple[int, int, int, int]]]:
     """
     Parse a minimap2 PAF file into per-sequence alignment hits.
 
     Returns {seq_name: [(q_start, q_end, n_matches, block_len), ...]}
-    where coordinates are query (contig) positions.  Each tuple represents
-    one alignment block of the HERV reference against that contig sequence.
+    where coordinates are query (contig) positions.
     """
     hits: dict[str, list[tuple[int, int, int, int]]] = {}
     with open(paf_path) as fh:
@@ -249,8 +238,6 @@ def herv_cluster_positions_from_paf(
     return [(s + e) // 2 for s, e in merged]
 
 
-# ── Per-copy L/S classification ────────────────────────────────────────────
-
 def classify_gene_copies(
     a_hits: list[tuple[str, int, int]],
     b_hits: list[tuple[str, int, int]],
@@ -272,7 +259,7 @@ def classify_gene_copies(
     all_hits = [("C4A", s, f, p) for s, f, p in a_hits] + \
                [("C4B", s, f, p) for s, f, p in b_hits]
 
-    candidates: list[tuple[int, int, int]] = []   # (dist, iso_idx, herv_idx)
+    candidates: list[tuple[int, int, int]] = []
     for i, (_, strand, _, iso_pos) in enumerate(all_hits):
         for j, herv_pos in enumerate(herv_centroids):
             delta = herv_pos - iso_pos
@@ -284,7 +271,7 @@ def classify_gene_copies(
     candidates.sort()
     used_iso:  set[int] = set()
     used_herv: set[int] = set()
-    paired: dict[int, int] = {}   # iso_idx → herv_idx
+    paired: dict[int, int] = {}
 
     for _, iso_idx, herv_idx in candidates:
         if iso_idx not in used_iso and herv_idx not in used_herv:
@@ -304,28 +291,32 @@ def classify_gene_copies(
     return result, orphaned_hervs
 
 
-# ── Per-record classification ──────────────────────────────────────────────
-
 def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
                 paf_hits: list | None = None) -> dict:
+    """Classify C4 alleles in a single sequence record.
+
+    Uses tier-1 6-mer AA motifs (PCPVLD/LSPVIH) with tier-2 4-mer fallback
+    (DDVL/HLLR). HERV insertion detection uses PAF alignments when provided,
+    otherwise falls back to LTR k-mer probes. Each isotypic hit is paired with
+    a nearby HERV cluster to determine Long (L) or Short (S) gene form.
+
+    Returns a dict with keys: name, len_bp, C4AL, C4AS, C4BL, C4BS, C4A, C4B,
+    total, Long, Short, strand_warn, strand_zeroed, orphan_herv.
+    """
     seq = str(record.seq)
 
-    # ── Tier 1: 6-mer AA (positions 1120-1125, C4Investigator paper) ──────────
     n_A_primary = count_aa_hits(seq, C4A_AA_PRIMARY)
     n_B_primary = count_aa_hits(seq, C4B_AA_PRIMARY)
 
-    # ── Tier 2: 4-mer AA fallback (exon 26 tetrapeptide) ────────────────────
     n_A_fallback = count_aa_hits(seq, C4A_AA_FALLBACK)
     n_B_fallback = count_aa_hits(seq, C4B_AA_FALLBACK)
 
     n_A_nt = count_nt_hits(seq, C4A_NT_MOTIFS)
     n_B_nt = count_nt_hits(seq, C4B_NT_MOTIFS)
 
-    # Active hits for each isotype (tier-1 preferred, tier-2 as fallback)
     active_A_hits = find_aa_hits(seq, C4A_AA_PRIMARY if n_A_primary > 0 else C4A_AA_FALLBACK)
     active_B_hits = find_aa_hits(seq, C4B_AA_PRIMARY if n_B_primary > 0 else C4B_AA_FALLBACK)
 
-    # ── Strand-consistency check ─────────────────────────────────────────────
     strand_A = dominant_strand(active_A_hits)
     strand_B = dominant_strand(active_B_hits)
     strand_conflict = (
@@ -334,11 +325,9 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
         and strand_A != strand_B
     )
 
-    # Zero out the tier-2-only isotype whenever it falls on the opposite strand
-    # from the tier-1-confirmed isotype — regardless of geometric plausibility.
-    # Tier-2 4-mers (DDVL/HLLR) are short enough to match sequences embedded
-    # within the opposite isotype's gene on the complementary strand; this is
-    # the dominant false-positive pattern observed in ~50 kb contigs.
+    # Tier-2 4-mers (DDVL/HLLR) are short enough to match the complementary strand
+    # of the opposite isotype's gene — the dominant false-positive pattern in ~50 kb contigs.
+    # Zero out the tier-2-only isotype whenever it conflicts with a tier-1-confirmed strand.
     strand_zeroed  = False
     zeroed_isotype = None
     if strand_conflict:
@@ -350,9 +339,7 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
             active_B_hits  = []
             strand_zeroed  = True
             zeroed_isotype = "C4B"
-        # Both tier-1: keep both, warn only
 
-    # ── HERV clusters and per-copy L/S assignment ────────────────────────────
     if paf_hits is not None:
         herv_centroids = herv_cluster_positions_from_paf(paf_hits)
     else:
@@ -409,7 +396,6 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
         print(f"  Result: C4AL={n_AL}  C4AS={n_AS}  C4BL={n_BL}  C4BS={n_BS}"
               + (f"  ?L={n_orphan_herv}" if n_orphan_herv else ""))
 
-        # ── HERV detection detail ────────────────────────────────────────────
         if paf_hits is not None:
             passing = [
                 (s, e, nm, bl) for s, e, nm, bl in paf_hits
@@ -481,8 +467,6 @@ def classify_c4(record, debug: bool = False, herv_max_mm: int = 2,
     }
 
 
-# ── Structure label helper ─────────────────────────────────────────────────
-
 def structure_label(r: dict) -> str:
     """Convert per-copy counts to a hyphen-joined label, e.g. 'AL-BL', 'AL-BS', '?L-BS'."""
     parts = []
@@ -493,12 +477,10 @@ def structure_label(r: dict) -> str:
     return "-".join(parts) if parts else "null"
 
 
-# ── Main ──────────────────────────────────────────────────────────────────
-
 def run(fasta_files, out, paf_files=None, debug: bool = False, herv_max_mm: int = 2):
-    """Classify C4 alleles from *fasta_files* and write the report to *out*.
+    """Classify C4 alleles from fasta_files and write the report to out.
 
-    *paf_files* is an optional list of minimap2 PAF paths, one per FASTA, in
+    paf_files is an optional list of minimap2 PAF paths, one per FASTA, in
     the same order.  When provided, HERV insertion detection uses full-body
     alignment results instead of the LTR k-mer probes.
     """
@@ -568,6 +550,7 @@ def run(fasta_files, out, paf_files=None, debug: bool = False, herv_max_mm: int 
 
 
 def main():
+    """Parse CLI arguments and run C4 classification."""
     parser = argparse.ArgumentParser(
         description="Classify C4 alleles from assembled FASTA sequences."
     )

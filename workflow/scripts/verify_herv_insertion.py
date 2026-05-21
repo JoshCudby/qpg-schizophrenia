@@ -30,12 +30,12 @@ except NameError:
     out_path  = _args.out
 
 
-def parse_nodes(path_field):
+def parse_nodes(path_field: str) -> list[str]:
     """Return node IDs (as strings) from a GAF path like '>1<2>3'."""
     return re.findall(r"[<>]?(\d+)", path_field)
 
 
-passing_nodes = []
+aligned_nodes = []
 
 with open(gaf_path) as fh:
     for line in fh:
@@ -54,12 +54,11 @@ with open(gaf_path) as fh:
             f"  ({residue_matches}/{block_len})  path={cols[5]}"
         )
         if identity >= MIN_IDENTITY:
-            passing_nodes.extend(parse_nodes(cols[5]))
+            aligned_nodes.extend(parse_nodes(cols[5]))
 
-# Deduplicate while preserving order of first occurrence.
 seen = set()
 unique_nodes = []
-for n in passing_nodes:
+for n in aligned_nodes:
     if n not in seen:
         seen.add(n)
         unique_nodes.append(n)

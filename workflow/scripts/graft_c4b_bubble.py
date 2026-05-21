@@ -45,17 +45,24 @@ MOTIF_C4A = "PCPVLD"
 WINDOW    = 400   # nt on each side of the motif for the bubble window
 
 
-# ── helpers ───────────────────────────────────────────────────────────────────
-def _rc(o): return '-' if o == '+' else '+'
+def flip_orient(orient: str) -> str:
+    """Return the opposite GFA orientation symbol ('+' ↔ '-')."""
+    return '-' if orient == '+' else '+'
 
-def rev_comp(seq):
+
+def rev_comp(seq: str) -> str:
+    """Return the reverse complement of a DNA sequence."""
     return str(Seq(seq).reverse_complement())
 
-def get_seq(nodes, nid, o):
-    s = nodes[nid]
-    return s if o == '+' else rev_comp(s)
 
-def has_motif(seq, motif):
+def get_seq(nodes: dict, node_id: str, orient: str) -> str:
+    """Return the node sequence in the given orientation ('+' = forward, '-' = rc)."""
+    s = nodes[node_id]
+    return s if orient == '+' else rev_comp(s)
+
+
+def has_motif(seq: str, motif: str) -> bool:
+    """Return True if motif is found by translating the sequence in all three forward frames."""
     s = Seq(seq.upper())
     for f in range(3):
         sub = s[f:]
@@ -64,7 +71,9 @@ def has_motif(seq, motif):
             return True
     return False
 
-def motif_nt_pos(seq, motif):
+
+def motif_nt_pos(seq: str, motif: str) -> int:
+    """Return the nucleotide start position of the first frame-translated motif hit, or -1."""
     s = Seq(seq.upper())
     for f in range(3):
         sub = s[f:]
@@ -75,141 +84,143 @@ def motif_nt_pos(seq, motif):
             return f + pos * 3
     return -1
 
-def load_gfa(path):
+
+def load_gfa(path: str) -> tuple[dict, dict, list]:
+    """Parse a GFA file into nodes, paths, and raw lines.
+
+    Returns:
+        nodes: dict mapping node ID to sequence string.
+        paths: dict mapping path name to list of (node_id, orient) tuples.
+        raw:   list of raw line strings (without trailing newline).
+    """
     nodes, paths, raw = {}, {}, []
     with open(path) as fh:
         for line in fh:
             raw.append(line.rstrip('\n'))
             if line.startswith('S\t'):
-                p = line.split('\t'); nodes[p[1]] = p[2].strip()
+                parts = line.split('\t')
+                nodes[parts[1]] = parts[2].strip()
             elif line.startswith('P\t'):
-                p = line.split('\t')
-                segs = [s.strip() for s in p[2].split(',')]
-                paths[p[1]] = [(s[:-1], s[-1]) for s in segs]
+                parts = line.split('\t')
+                segs = [s.strip() for s in parts[2].split(',')]
+                paths[parts[1]] = [(s[:-1], s[-1]) for s in segs]
     return nodes, paths, raw
 
-def path_seq(nodes, pnodes):
-    return ''.join(get_seq(nodes, n, o) for n, o in pnodes)
+
+def path_seq(nodes: dict, path_nodes: list) -> str:
+    """Reconstruct the full sequence of a GFA path from its node traversal list."""
+    return ''.join(get_seq(nodes, n, o) for n, o in path_nodes)
 
 
-# ── step 1: extract C4B and C4A bubble sequences from smooth.gfa ──────────────
 print(f"Loading {smooth_path}")
-s_nodes, s_paths, _ = load_gfa(smooth_path)
-print(f"  {len(s_nodes)} nodes, {len(s_paths)} paths")
+smooth_nodes, smooth_paths, _ = load_gfa(smooth_path)
+print(f"  {len(smooth_nodes)} nodes, {len(smooth_paths)} paths")
 
-c4b_pname = c4a_pname = None
-for pname, pnodes in s_paths.items():
-    seq = path_seq(s_nodes, pnodes)
-    if c4b_pname is None and has_motif(seq, MOTIF_C4B):
-        c4b_pname = pname
-    if c4a_pname is None and has_motif(seq, MOTIF_C4A):
-        c4a_pname = pname
-    if c4b_pname and c4a_pname:
+c4b_path_name = c4a_path_name = None
+for pname, pnodes in smooth_paths.items():
+    seq = path_seq(smooth_nodes, pnodes)
+    if c4b_path_name is None and has_motif(seq, MOTIF_C4B):
+        c4b_path_name = pname
+    if c4a_path_name is None and has_motif(seq, MOTIF_C4A):
+        c4a_path_name = pname
+    if c4b_path_name and c4a_path_name:
         break
 
-if not c4b_pname:
+if not c4b_path_name:
     sys.exit(f"ERROR: {MOTIF_C4B} not found in {smooth_path}")
-if not c4a_pname:
+if not c4a_path_name:
     sys.exit(f"ERROR: {MOTIF_C4A} not found in {smooth_path}")
 
-print(f"  C4B path: {c4b_pname}  C4A path: {c4a_pname}")
+print(f"  C4B path: {c4b_path_name}  C4A path: {c4a_path_name}")
 
-c4b_full = path_seq(s_nodes, s_paths[c4b_pname])
-c4a_full = path_seq(s_nodes, s_paths[c4a_pname])
+c4b_full_seq = path_seq(smooth_nodes, smooth_paths[c4b_path_name])
+c4a_full_seq = path_seq(smooth_nodes, smooth_paths[c4a_path_name])
 
-c4b_mpos = motif_nt_pos(c4b_full, MOTIF_C4B)
-c4a_mpos = motif_nt_pos(c4a_full, MOTIF_C4A)
+c4b_motif_pos = motif_nt_pos(c4b_full_seq, MOTIF_C4B)
+c4a_motif_pos = motif_nt_pos(c4a_full_seq, MOTIF_C4A)
 
-c4b_win = c4b_full[max(0, c4b_mpos - WINDOW) : c4b_mpos + 18 + WINDOW]
-c4a_win = c4a_full[max(0, c4a_mpos - WINDOW) : c4a_mpos + 18 + WINDOW]
+c4b_window = c4b_full_seq[max(0, c4b_motif_pos - WINDOW) : c4b_motif_pos + 18 + WINDOW]
+c4a_window = c4a_full_seq[max(0, c4a_motif_pos - WINDOW) : c4a_motif_pos + 18 + WINDOW]
 
-# Longest common prefix / suffix
-min_len = min(len(c4b_win), len(c4a_win))
-lcp = 0
-while lcp < min_len and c4b_win[lcp] == c4a_win[lcp]:
-    lcp += 1
-lcs = 0
-while lcs < min_len - lcp and c4b_win[-(lcs + 1)] == c4a_win[-(lcs + 1)]:
-    lcs += 1
+min_len = min(len(c4b_window), len(c4a_window))
+shared_prefix_len = 0
+while shared_prefix_len < min_len and c4b_window[shared_prefix_len] == c4a_window[shared_prefix_len]:
+    shared_prefix_len += 1
+shared_suffix_len = 0
+while shared_suffix_len < min_len - shared_prefix_len and c4b_window[-(shared_suffix_len + 1)] == c4a_window[-(shared_suffix_len + 1)]:
+    shared_suffix_len += 1
 
-anchor_left  = c4b_win[:lcp]
-anchor_right = c4b_win[len(c4b_win) - lcs:] if lcs else ''
-c4b_middle   = c4b_win[lcp : len(c4b_win) - lcs if lcs else len(c4b_win)]
-c4a_middle   = c4a_win[lcp : len(c4a_win) - lcs if lcs else len(c4a_win)]
+c4b_specific_seq = c4b_window[
+    shared_prefix_len : len(c4b_window) - shared_suffix_len if shared_suffix_len else len(c4b_window)
+]
 
-print(f"\nBubble: anchor_left={lcp}bp  C4B_middle={len(c4b_middle)}bp  anchor_right={lcs}bp")
-if not c4b_middle:
+print(f"\nBubble: shared_prefix={shared_prefix_len}bp  C4B_middle={len(c4b_specific_seq)}bp  shared_suffix={shared_suffix_len}bp")
+if not c4b_specific_seq:
     sys.exit("ERROR: C4B middle is empty — cannot compute bubble boundaries")
 
 
-# ── step 2: load simplify.gfa ─────────────────────────────────────────────────
 print(f"\nLoading {simplify_path}")
-v_nodes, v_paths, v_raw = load_gfa(simplify_path)
-print(f"  {len(v_nodes)} nodes, {len(v_paths)} paths")
+simplify_nodes, simplify_paths, simplify_raw = load_gfa(simplify_path)
+print(f"  {len(simplify_nodes)} nodes, {len(simplify_paths)} paths")
 
-# Idempotency check
-for seq in v_nodes.values():
+for seq in simplify_nodes.values():
     for s in (seq, rev_comp(seq)):
         if has_motif(s, MOTIF_C4B):
             print(f"{MOTIF_C4B} already present — writing unchanged")
             with open(out_path, 'w') as fh:
-                fh.write('\n'.join(v_raw) + '\n')
+                fh.write('\n'.join(simplify_raw) + '\n')
             sys.exit(0)
 
 
-# ── step 3: locate anchor nodes in simplify.gfa ───────────────────────────────
-# Find a PCPVLD-containing path, then map anchor positions to node boundaries.
-target_path = None
-for pname, pnodes in v_paths.items():
-    if has_motif(path_seq(v_nodes, pnodes), MOTIF_C4A):
-        target_path = pname
+c4a_ref_path = None
+for pname, pnodes in simplify_paths.items():
+    if has_motif(path_seq(simplify_nodes, pnodes), MOTIF_C4A):
+        c4a_ref_path = pname
         break
 
-if not target_path:
+if not c4a_ref_path:
     sys.exit(f"ERROR: {MOTIF_C4A} not found in any path in {simplify_path}")
 
-print(f"  C4A reference path: {target_path}")
-t_pnodes = v_paths[target_path]
-t_full   = path_seq(v_nodes, t_pnodes)
+print(f"  C4A reference path: {c4a_ref_path}")
+ref_path_nodes = simplify_paths[c4a_ref_path]
+ref_full_seq   = path_seq(simplify_nodes, ref_path_nodes)
 
-# Locate PCPVLD by frame-translation and compute bubble boundaries from known offsets.
-# Sequence-based search is unreliable because vg simplify produces sub-path slices
-# that may start after anchor_left, and node merging can alter surrounding sequence.
-pcpvld_pos = motif_nt_pos(t_full, MOTIF_C4A)
+pcpvld_pos = motif_nt_pos(ref_full_seq, MOTIF_C4A)
 if pcpvld_pos < 0:
     sys.exit(f"ERROR: {MOTIF_C4A} not found by frame-translation in simplify.gfa C4A path")
 
-# In the window, PCPVLD sits (WINDOW - lcp) bp past the left bubble boundary
-# and (WINDOW - lcs) bp before the right bubble boundary (measured from motif end).
-al_end = pcpvld_pos - (WINDOW - lcp)
-ar_pos = pcpvld_pos + 18 + (WINDOW - lcs)
+# In the window, PCPVLD sits (WINDOW - shared_prefix_len) bp past the left bubble boundary
+# and (WINDOW - shared_suffix_len) bp before the right bubble boundary (from motif end).
+left_bubble_end    = pcpvld_pos - (WINDOW - shared_prefix_len)
+right_bubble_start = pcpvld_pos + 18 + (WINDOW - shared_suffix_len)
 
-if al_end < 0:
-    print(f"  Left boundary predates path slice (al_end={al_end}); clamping to 0")
-    al_end = 0
-if ar_pos > len(t_full):
-    print(f"  Right boundary extends past path end (ar_pos={ar_pos}); clamping to {len(t_full)}")
-    ar_pos = len(t_full)
+if left_bubble_end < 0:
+    print(f"  Left boundary predates path slice (left_bubble_end={left_bubble_end}); clamping to 0")
+    left_bubble_end = 0
+if right_bubble_start > len(ref_full_seq):
+    print(f"  Right boundary extends past path end (right_bubble_start={right_bubble_start}); clamping to {len(ref_full_seq)}")
+    right_bubble_start = len(ref_full_seq)
 
-print(f"  PCPVLD at path pos {pcpvld_pos}, bubble boundaries: [{al_end}, {ar_pos})")
+print(f"  PCPVLD at path pos {pcpvld_pos}, bubble boundaries: [{left_bubble_end}, {right_bubble_start})")
 
-# Map al_end and ar_pos to node indices in the path
-def pos_to_node(nodes, pnodes, pos, require_boundary, label):
-    """Return (node_id, orient) at path position pos.
-    require_boundary='end'  → pos must be exactly at the end of the returned node.
-    require_boundary='start'→ pos must be exactly at the start of the returned node.
+
+def pos_to_node(nodes: dict, path_nodes: list, pos: int, require_boundary: str, label: str):
+    """Return (node_id, orient) where the given path position falls.
+
+    require_boundary='end'   → pos must be exactly at the end of the returned node.
+    require_boundary='start' → pos must be exactly at the start of the returned node.
+    Falls back to the node containing pos, logging a mid-node warning.
     """
     cum = 0
-    for nid, o in pnodes:
+    for nid, o in path_nodes:
         nlen = len(nodes[nid])
         if require_boundary == 'end' and cum + nlen == pos:
             return nid, o
         if require_boundary == 'start' and cum == pos:
             return nid, o
         cum += nlen
-    # Fallback: return the node containing pos and the offset
     cum = 0
-    for nid, o in pnodes:
+    for nid, o in path_nodes:
         nlen = len(nodes[nid])
         if cum <= pos < cum + nlen:
             offset = pos - cum
@@ -218,54 +229,44 @@ def pos_to_node(nodes, pnodes, pos, require_boundary, label):
         cum += nlen
     return None, None
 
-left_nid, left_o  = pos_to_node(v_nodes, t_pnodes, al_end, 'end',   'anchor_left end')
-right_nid, right_o = pos_to_node(v_nodes, t_pnodes, ar_pos, 'start', 'anchor_right start')
 
-if left_nid is None or right_nid is None:
+left_anchor_id,  left_anchor_orient  = pos_to_node(simplify_nodes, ref_path_nodes, left_bubble_end,    'end',   'anchor_left end')
+right_anchor_id, right_anchor_orient = pos_to_node(simplify_nodes, ref_path_nodes, right_bubble_start, 'start', 'anchor_right start')
+
+if left_anchor_id is None or right_anchor_id is None:
     sys.exit("ERROR: could not locate anchor nodes in simplify.gfa")
 
-print(f"  Left  anchor node: {left_nid}{left_o}")
-print(f"  Right anchor node: {right_nid}{right_o}")
+print(f"  Left  anchor node: {left_anchor_id}{left_anchor_orient}")
+print(f"  Right anchor node: {right_anchor_id}{right_anchor_orient}")
 
 
-# ── step 4: add C4B node and edges ────────────────────────────────────────────
-max_id  = max((int(n) for n in v_nodes if n.isdigit()), default=0)
-c4b_nid = str(max_id + 1)
+max_node_id = max((int(n) for n in simplify_nodes if n.isdigit()), default=0)
+c4b_node_id = str(max_node_id + 1)
 
-# The c4b_middle is the sequence as read in the path direction (left_o orientation
-# of the traversal).  Store it in the new node's '+' strand and traverse it '+'.
-c4b_seq_stored = c4b_middle   # already in path-reading orientation → store as '+'
-
-# GFA L lines use the convention: L from_node from_orient to_node to_orient overlap
-# The path reads: ... left_nid(left_o) → c4b_nid(+) → right_nid(right_o) ...
-# Edge 1: end of left_nid(left_o) → start of c4b_nid(+)
-# Edge 2: end of c4b_nid(+) → start of right_nid(right_o)
-
-print(f"\nAdding C4B node {c4b_nid} ({len(c4b_seq_stored)} bp)")
-print(f"  Edges: {left_nid}{left_o} → {c4b_nid}+ → {right_nid}{right_o}")
+print(f"\nAdding C4B node {c4b_node_id} ({len(c4b_specific_seq)} bp)")
+print(f"  Edges: {left_anchor_id}{left_anchor_orient} → {c4b_node_id}+ → {right_anchor_id}{right_anchor_orient}")
 
 with open(out_path, 'w') as fh:
-    for line in v_raw:
+    for line in simplify_raw:
         fh.write(line + '\n')
-    fh.write(f'S\t{c4b_nid}\t{c4b_seq_stored}\n')
-    fh.write(f'L\t{left_nid}\t{left_o}\t{c4b_nid}\t+\t0M\n')
-    fh.write(f'L\t{c4b_nid}\t+\t{right_nid}\t{right_o}\t0M\n')
+    fh.write(f'S\t{c4b_node_id}\t{c4b_specific_seq}\n')
+    fh.write(f'L\t{left_anchor_id}\t{left_anchor_orient}\t{c4b_node_id}\t+\t0M\n')
+    fh.write(f'L\t{c4b_node_id}\t+\t{right_anchor_id}\t{right_anchor_orient}\t0M\n')
 
 print(f"Wrote {out_path}")
 
 
-# ── step 5: verify ────────────────────────────────────────────────────────────
 with open(out_path) as fh:
     out_nodes = {}
     out_adj = defaultdict(list)
     for line in fh:
         if line.startswith('S\t'):
-            p = line.split('\t')
-            out_nodes[p[1]] = p[2].strip()
+            parts = line.split('\t')
+            out_nodes[parts[1]] = parts[2].strip()
         elif line.startswith('L\t'):
-            p = line.split('\t')
-            s,so,d,do = p[1],p[2],p[3],p[4].strip()
-            out_adj[(s,so)].append((d,do))
+            parts = line.split('\t')
+            src, src_orient, dst, dst_orient = parts[1], parts[2], parts[3], parts[4].strip()
+            out_adj[(src, src_orient)].append((dst, dst_orient))
 
 found = any(
     has_motif(seq, MOTIF_C4B) or has_motif(rev_comp(seq), MOTIF_C4B)
@@ -273,15 +274,15 @@ found = any(
 )
 if not found:
     for nid in out_nodes:
-        for o in ('+','-'):
-            s0 = get_seq(out_nodes, nid, o)
-            for (n2,o2) in out_adj[(nid,o)]:
-                if has_motif(s0 + get_seq(out_nodes, n2, o2), MOTIF_C4B):
+        for orient in ('+', '-'):
+            node_seq = get_seq(out_nodes, nid, orient)
+            for (n2, o2) in out_adj[(nid, orient)]:
+                if has_motif(node_seq + get_seq(out_nodes, n2, o2), MOTIF_C4B):
                     found = True
                     break
-            if found: 
+            if found:
                 break
-        if found: 
+        if found:
             break
 
 print(f"\nVerification: {MOTIF_C4B} {'FOUND — PASS' if found else 'NOT FOUND — FAIL'}")

@@ -36,13 +36,13 @@ SECONDARY = {"HLLR": "C4B-fallback", "DDVL": "C4A-fallback"}
 MAX_WINDOW = 100
 
 
-def rc_orient(o):
-    return '-' if o == '+' else '+'
+def reverse_orient(orient: str) -> str:
+    """Return the opposite GFA orientation symbol ('+' ↔ '-')."""
+    return '-' if orient == '+' else '+'
 
 
-# ── Load graph ────────────────────────────────────────────────────────────────
 nodes = {}
-adj   = defaultdict(list)   # (node_id, orient) → [(node_id, orient)]
+adj   = defaultdict(list)
 
 with open(gfa_path) as f:
     for line in f:
@@ -53,17 +53,19 @@ with open(gfa_path) as f:
             parts = line.split('\t')
             s, so, d, do = parts[1], parts[2], parts[3], parts[4]
             adj[(s, so)].append((d, do))
-            adj[(d, rc_orient(do))].append((s, rc_orient(so)))
+            adj[(d, reverse_orient(do))].append((s, reverse_orient(so)))
 
 print(f"Graph: {len(nodes)} nodes,  search window: {MAX_WINDOW} bp")
 
 
-def get_seq(nid, orient):
-    seq = nodes[nid]
+def get_seq(node_id: str, orient: str) -> str:
+    """Return the node sequence in the given orientation ('+' = forward, '-' = rc)."""
+    seq = nodes[node_id]
     return seq if orient == '+' else str(Seq(seq).reverse_complement())
 
 
-def _contains_motif(seq, motif):
+def contains_motif(seq: str, motif: str) -> bool:
+    """Return True if motif is found in any of the three forward reading frames."""
     s = Seq(seq.upper())
     for frame in range(3):
         sub = s[frame:]
@@ -73,20 +75,18 @@ def _contains_motif(seq, motif):
     return False
 
 
-def find_in_graph(motif):
-    """
-    Return a deduplicated list of node-path tuples where motif is found.
-    Checks individual nodes (any length), then junctions between adjacent
-    nodes using MAX_WINDOW bp from each side.  Handles motifs that span
-    node boundaries in large (>MAX_WINDOW) nodes — a case the original DFS
-    missed because it stopped extending once len(seq) >= MAX_WINDOW.
+def find_in_graph(motif: str) -> list[list[str]]:
+    """Return deduplicated node-path lists where the amino-acid motif is found.
+
+    Checks individual nodes first, then junctions between adjacent nodes using
+    MAX_WINDOW bp from each side to catch motifs that span node boundaries.
     """
     seen = set()
     hits = []
 
     for nid in nodes:
         for orient in ('+', '-'):
-            if _contains_motif(get_seq(nid, orient), motif):
+            if contains_motif(get_seq(nid, orient), motif):
                 key = (nid,)
                 if key not in seen:
                     seen.add(key)
@@ -95,7 +95,7 @@ def find_in_graph(motif):
     for (n1, o1), neighbors in adj.items():
         for (n2, o2) in neighbors:
             junction = get_seq(n1, o1)[-MAX_WINDOW:] + get_seq(n2, o2)[:MAX_WINDOW]
-            if _contains_motif(junction, motif):
+            if contains_motif(junction, motif):
                 key = (n1, n2)
                 if key not in seen:
                     seen.add(key)
@@ -104,7 +104,6 @@ def find_in_graph(motif):
     return hits
 
 
-# ── Search and report ─────────────────────────────────────────────────────────
 output_lines   = []
 missing_primary = []
 

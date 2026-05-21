@@ -42,27 +42,30 @@ except NameError:
     time_limits  = sorted(_args.time_limits, key=float)
 
 
-# ── Evaluation blocks ──────────────────────────────────────────────────────────
+def read_lines(path: str) -> tuple[str | None, str]:
+    """Read an evaluation file, separating the column header from data rows.
 
-pat = re.compile(r'_eval_[^.]+\.([^.]+)\.(\d+)\.[^.]+\.(\d+)\.txt$')
-by_time = defaultdict(dict)
-for f in eval_paths:
-    m = pat.search(str(f))
-    if m:
-        tl, num, tnum = m.group(1), int(m.group(2)), int(m.group(3))
-        by_time[tl][(num, tnum)] = str(f)
-
-
-def read_lines(path):
+    Returns (header, data) where header is the first line if it starts with
+    'Per contig:', otherwise None, and data is the remaining lines joined.
+    """
     lines = open(path).read().rstrip().splitlines()
     header = lines[0] if lines and lines[0].startswith("Per contig:") else None
     data   = lines[1:] if header else lines
     return header, "\n".join(data)
 
 
+eval_filename_re = re.compile(r'_eval_[^.]+\.([^.]+)\.(\d+)\.[^.]+\.(\d+)\.txt$')
+evals_by_time_limit = defaultdict(dict)
+for f in eval_paths:
+    m = eval_filename_re.search(str(f))
+    if m:
+        time_limit, path_num, truth_num = m.group(1), int(m.group(2)), int(m.group(3))
+        evals_by_time_limit[time_limit][(path_num, truth_num)] = str(f)
+
+
 blocks = []
-for tl in sorted(by_time, key=lambda x: float(x)):
-    group      = by_time[tl]
+for time_limit in sorted(evals_by_time_limit, key=lambda x: float(x)):
+    group      = evals_by_time_limit[time_limit]
     col_header = None
     rows       = {}
     for k in [(0, 1), (1, 2), (0, 2), (1, 1)]:
@@ -75,12 +78,10 @@ for tl in sorted(by_time, key=lambda x: float(x)):
     header_line = (col_header + "\n") if col_header else ""
     matched = "\n".join(rows[k] for k in [(0, 1), (1, 2)] if k in rows)
     cross   = "\n".join(rows[k] for k in [(0, 2), (1, 1)] if k in rows)
-    blocks.append(f"{seq_type} {tl}\n{header_line}{matched}\n\n{cross}")
+    blocks.append(f"{seq_type} {time_limit}\n{header_line}{matched}\n\n{cross}")
 
 
-# ── Classification summary ─────────────────────────────────────────────────────
-
-groups = defaultdict(lambda: dict(C4AL=0, C4AS=0, C4BL=0, C4BS=0, Tot=0, warn=[]))
+classification_groups = defaultdict(lambda: dict(C4AL=0, C4AS=0, C4BL=0, C4BS=0, Tot=0, warn=[]))
 
 with open(class_path) as fh:
     for line in fh:
@@ -105,24 +106,24 @@ with open(class_path) as fh:
         if key is None:
             continue
 
-        g = groups[key]
-        g["C4AL"] += int(parts[2])
-        g["C4AS"] += int(parts[3])
-        g["C4BL"] += int(parts[4])
-        g["C4BS"] += int(parts[5])
-        g["Tot"]  += int(parts[6])
-        g["warn"] += parts[7:]
+        group = classification_groups[key]
+        group["C4AL"] += int(parts[2])
+        group["C4AS"] += int(parts[3])
+        group["C4BL"] += int(parts[4])
+        group["C4BS"] += int(parts[5])
+        group["Tot"]  += int(parts[6])
+        group["warn"] += parts[7:]
 
-cls_keys    = [truth_contig] + [f"{solver}_{seq_type}.{tl}" for tl in time_limits]
-col_headers = ["Haplotype", "C4AL", "C4AS", "C4BL", "C4BS", "Tot", "warn"]
-cls_rows    = [col_headers]
-for key in cls_keys:
-    if key in groups:
-        g = groups[key]
+ordered_keys = [truth_contig] + [f"{solver}_{seq_type}.{tl}" for tl in time_limits]
+col_headers  = ["Haplotype", "C4AL", "C4AS", "C4BL", "C4BS", "Tot", "warn"]
+cls_rows     = [col_headers]
+for key in ordered_keys:
+    if key in classification_groups:
+        group = classification_groups[key]
         cls_rows.append([
             key,
-            str(g["C4AL"]), str(g["C4AS"]), str(g["C4BL"]),
-            str(g["C4BS"]), str(g["Tot"]), " ".join(g["warn"]),
+            str(group["C4AL"]), str(group["C4AS"]), str(group["C4BL"]),
+            str(group["C4BS"]), str(group["Tot"]), " ".join(group["warn"]),
         ])
 
 col_widths = [max(len(row[i]) for row in cls_rows) for i in range(len(col_headers))]
