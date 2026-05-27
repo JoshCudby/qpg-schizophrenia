@@ -5,7 +5,7 @@ combined assembly evaluation statistics.
 
 Usage:
     candidate_stats.py --truth truth.fa --candidate candidate.fa
-                       --qt qt.sam --tq tq.sam
+                       --qt qt.sam --tq tq.sam --output stats.txt
 
 Output columns:
     rname  len-t  len-q  covered  %used  ncontig  nbreaks  nindel  ndiff  %identity
@@ -13,21 +13,17 @@ Output columns:
 
 import re
 import sys
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
-print('Starting candidate_stats.py')
+import argparse
 
 INDEL_MAX = 10
 DIFF_MAX  = 100
 DIFF_PERC = 30
 
+SAM_FLAG_SECONDARY = 0x100
 
-# ---------------------------------------------------------------------------
-# FASTA loading
-# ---------------------------------------------------------------------------
 
-def load_fasta(path):
+def load_fasta(path: str) -> dict[str, str]:
+    """Parse a FASTA file and return a dict mapping sequence name to sequence."""
     seqs = {}
     name = ""
     chunks = []
@@ -46,69 +42,58 @@ def load_fasta(path):
     return seqs
 
 
-# ---------------------------------------------------------------------------
-# CIGAR parsing
-# ---------------------------------------------------------------------------
-
-def parse_cigar(cigar):
-    """Return list of (length, op) tuples."""
+def parse_cigar(cigar: str) -> list[tuple[int, str]]:
+    """Return list of (length, op) tuples parsed from a CIGAR string."""
     return [(int(n), op) for n, op in re.findall(r"(\d+)([MIDNSHP=X])", cigar)]
 
 
-# ---------------------------------------------------------------------------
-# SAM processing
-# ---------------------------------------------------------------------------
+def process_sam(sam_path: str, rseq: dict[str, str]) -> dict[str, dict]:
+    """Process a sorted SAM file against a reference sequence dict.
 
-def process_sam(sam_path, rseq):
+    Returns a dict keyed by rname with per-sequence alignment stats:
+        len, covered, ncontigs, nbreaks, nindels, ndiffs, match_count, mismatch_count
     """
-    Process a sorted SAM file against a reference sequence dict.
-
-    Returns a dict keyed by rname, each value a dict of per-sequence stats:
-        len, covered, ncontigs, nbreaks, nindels, ndiffs, id_yes, id_no
-    """
-    SQ_len   = {}
-    cov      = {}
-    match    = {}
-    ins      = {}
-    nindels  = {}
-    ncontigs = {}
-    nbreaks  = {}
+    sq_lengths  = {}
+    coverage    = {}
+    match_arr   = {}
+    ins_arr     = {}
+    nindels     = {}
+    ncontigs    = {}
+    nbreaks     = {}
 
     last_contig = ""
 
     with open(sam_path) as fh:
         for raw in fh:
             line = raw.rstrip()
-            F = line.split("\t")
+            fields = line.split("\t")
 
-            # Header: @SQ lines define reference sequences
             if line.startswith("@SQ"):
                 rname = re.search(r"SN:(\S+)", line).group(1)
                 ln    = int(re.search(r"LN:(\d+)", line).group(1))
-                SQ_len[rname]   = ln
-                cov[rname]      = bytearray(b"0" * ln)
-                match[rname]    = bytearray(b"." * ln)
-                ins[rname]      = bytearray(ln)        # all zeros = no insertion
-                nindels[rname]  = 0
-                ncontigs[rname] = 0
-                nbreaks[rname]  = 0
+                sq_lengths[rname]  = ln
+                coverage[rname]    = bytearray(b"0" * ln)
+                match_arr[rname]   = bytearray(b"." * ln)
+                ins_arr[rname]     = bytearray(ln)
+                nindels[rname]     = 0
+                ncontigs[rname]    = 0
+                nbreaks[rname]     = 0
                 continue
 
             if line.startswith("@"):
                 continue
 
-            # Skip secondary alignments
-            if int(F[1]) & 0x100:
+            if int(fields[1]) & SAM_FLAG_SECONDARY:
                 continue
 
-            rname = F[2]
-            if rname not in SQ_len:
+            rname = fields[2]
+            if rname not in sq_lengths:
                 continue
 
-            qname = F[0]
-            rpos  = int(F[3]) - 1
-            cigar = F[5]
-            seq   = F[9]
+            qname = fields[0]
+            rpos  = int(fields[3]) - 1
+            cigar = fields[5]
+            seq   = fields[9]
 
             if last_contig == "" or last_contig != qname:
                 ncontigs[rname] += 1
@@ -116,26 +101,17 @@ def process_sam(sam_path, rseq):
                 nbreaks[rname] += 1
             last_contig = qname
 
-            # Process CIGAR operations
-            qpos    = 0
-            qstart  = -1
-            left_H  = 0
-            right_S = 0
+            qpos = 0
 
             for length, op in parse_cigar(cigar):
                 if op == "M":
-                    if qstart == -1:
-                        qstart = qpos
-
-                    # Mark coverage
                     for i in range(length):
-                        cov[rname][rpos + i] = ord("1")
+                        coverage[rname][rpos + i] = ord("1")
 
-                    # Mark match / mismatch
                     ref_chunk = rseq.get(rname, "")[rpos:rpos + length]
                     qry_chunk = seq[qpos:qpos + length]
                     for i, (rb, qb) in enumerate(zip(ref_chunk, qry_chunk)):
-                        match[rname][rpos + i] = ord("y") if rb == qb else ord("n")
+                        match_arr[rname][rpos + i] = ord("y") if rb == qb else ord("n")
 
                     rpos += length
                     qpos += length
@@ -143,51 +119,45 @@ def process_sam(sam_path, rseq):
                 elif op == "D":
                     if length >= INDEL_MAX:
                         nindels[rname] += 1
-                        match[rname][rpos:rpos + length] = bytearray(b"d" * length)
+                        match_arr[rname][rpos:rpos + length] = bytearray(b"d" * length)
                     else:
-                        match[rname][rpos:rpos + length] = bytearray(b"n" * length)
+                        match_arr[rname][rpos:rpos + length] = bytearray(b"n" * length)
                     rpos += length
 
                 elif op == "I":
                     if length >= INDEL_MAX:
                         nindels[rname] += 1
-                    ins_val = min(length, 255 - 48) + 48   # mirrors Perl chr("0"+...) logic
-                    ins[rname][rpos] = ins_val
+                    ins_arr[rname][rpos] = min(length, 255 - 48) + 48   # stored as ord("0") + length
                     qpos += length
 
                 elif op == "S":
-                    if qstart == -1:
-                        pass    # left soft-clip
-                    else:
-                        right_S = length
                     qpos += length
 
                 elif op == "H":
-                    if qstart == -1:
-                        left_H = length
+                    pass
 
                 else:
                     print(f"Unexpected CIGAR op {op}", file=sys.stderr)
 
-    # Scoring pass: identity and diff-region counting
+    # diff_cost converts a DIFF_PERC-length window of mismatches into a score of 1.0
     diff_cost = 1.0 / (DIFF_PERC / 100.0)
     results = {}
 
-    for rname in SQ_len:
-        rlen    = SQ_len[rname]
-        covered = cov[rname].count(ord("1"))
+    for rname in sq_lengths:
+        rlen    = sq_lengths[rname]
+        covered = coverage[rname].count(ord("1"))
 
-        id_yes      = 0
-        id_no       = 0
-        delta_score = 0.0
-        start_pos   = 0
-        end_pos     = 0
-        max_pos     = 0
-        max_score   = 0.0
-        n_diffs     = 0
+        match_count    = 0
+        mismatch_count = 0
+        delta_score    = 0.0
+        start_pos      = 0
+        end_pos        = 0
+        max_pos        = 0
+        max_score      = 0.0
+        n_diffs        = 0
 
-        m_arr = match[rname]
-        i_arr = ins[rname]
+        m_arr = match_arr[rname]
+        i_arr = ins_arr[rname]
 
         pos = 0
         while pos < rlen:
@@ -197,23 +167,22 @@ def process_sam(sam_path, rseq):
             d = chr(m_arr[pos])
             i = i_arr[pos]
 
-            # Identity accounting (only for positions not yet surpassed by max_pos)
+            # Only count identity at positions not yet surpassed by the high-water mark
             if d != "." and pos >= max_pos:
                 if d == "y" and i == 0:
-                    id_yes += 1
+                    match_count += 1
                 else:
                     if d != "y":
-                        id_no += 1
+                        mismatch_count += 1
                     if i != 0:
-                        id_no += i - 48     # stored as ord("0") + length
+                        mismatch_count += i - 48     # stored as ord("0") + length
 
             if (d == "y" or d == "d") and i == 0:
-                # Match or big deletion — decrease score
                 delta_score -= 1
                 if delta_score < 0:
                     if max_score > 0 and end_pos - start_pos >= DIFF_MAX:
                         n_diffs += 1
-                        pos = end_pos       # restart to find up-down-up combos
+                        pos = end_pos
                         delta_score = 0.0
                         max_score   = 0.0
                         continue
@@ -221,7 +190,6 @@ def process_sam(sam_path, rseq):
                     max_score   = 0.0
 
             elif d != "." or i != 0:
-                # Mismatch / small del / insertion
                 if delta_score == 0:
                     start_pos = pos
                     end_pos   = pos + 1
@@ -229,34 +197,29 @@ def process_sam(sam_path, rseq):
                 if delta_score > max_score:
                     max_score = delta_score
                     end_pos   = pos + 1
-            # else: uncovered position — no change
 
             pos += 1
 
-        # Catch a diff region still open at end of sequence
+        # Catch a diff region still open at the end of the sequence
         if max_score > 0 and end_pos - start_pos >= DIFF_MAX:
             n_diffs += 1
 
         results[rname] = {
-            "len":      rlen,
-            "covered":  covered,
-            "ncontigs": ncontigs[rname],
-            "nbreaks":  nbreaks[rname],
-            "nindels":  nindels[rname],
-            "ndiffs":   n_diffs,
-            "id_yes":   id_yes,
-            "id_no":    id_no,
+            "len":            rlen,
+            "covered":        covered,
+            "ncontigs":       ncontigs[rname],
+            "nbreaks":        nbreaks[rname],
+            "nindels":        nindels[rname],
+            "ndiffs":         n_diffs,
+            "match_count":    match_count,
+            "mismatch_count": mismatch_count,
         }
 
     return results
 
 
-# ---------------------------------------------------------------------------
-# Output formatting
-# ---------------------------------------------------------------------------
-
-def compute_weighted_coverage(results):
-    """Compute total length and length-weighted average coverage across all sequences."""
+def compute_weighted_coverage(results: dict) -> tuple[int, float]:
+    """Return total length and length-weighted average coverage across all sequences."""
     total_len = 0
     total_cov = 0.0
     for r in results.values():
@@ -266,16 +229,13 @@ def compute_weighted_coverage(results):
     return total_len, weighted_cov
 
 
-def print_stats(qt_results, tq_results, outfile):
-    """
-    Print the combined header and one output row per reference sequence.
+def print_stats(qt_results: dict, tq_results: dict, outfile: str) -> None:
+    """Write combined per-reference alignment statistics to outfile.
 
     Columns: rname  len-t  len-q  covered  %used  ncontig  nbreaks  nindel  ndiff  %identity
-      - len-t, covered, ncontig, nbreaks, nindel, ndiff, %identity come from qt (candidate->truth)
-      - len-q, %used come from tq (truth->candidate), aggregated across all sequences
+      - len-t, covered, ncontig, nbreaks, nindel, ndiff, %identity from qt (candidate→truth)
+      - len-q, %used from tq (truth→candidate), aggregated across all sequences
     """
-    # Aggregate tq direction for len-q and %used
-    
     len_q, pct_used = compute_weighted_coverage(tq_results)
     with open(outfile, 'w') as f:
         f.write(
@@ -284,7 +244,7 @@ def print_stats(qt_results, tq_results, outfile):
         )
         for rname in sorted(qt_results):
             r = qt_results[rname]
-            identity = (r["id_yes"] + 0.01) / (r["id_yes"] + r["id_no"] + 0.01)
+            identity = (r["match_count"] + 0.01) / (r["match_count"] + r["mismatch_count"] + 0.01)
             covered_pct = 100.0 * r["covered"] / r["len"] if r["len"] > 0 else 0.0
 
             f.write(
@@ -301,21 +261,36 @@ def print_stats(qt_results, tq_results, outfile):
             )
 
 
-def main():
-    truth = snakemake.input["truth"]
-    candidate = snakemake.input["candidate"]
-    qt = snakemake.input["qt"]
-    tq = snakemake.input["tq"]
-    outfile = snakemake.output[0]
-    
+def run(truth: str, candidate: str, qt: str, tq: str, outfile: str) -> None:
+    """Compute and write assembly evaluation statistics from SAM alignment files."""
     truth_seqs     = load_fasta(truth)
     candidate_seqs = load_fasta(candidate)
-
     qt_results = process_sam(qt, truth_seqs)
     tq_results = process_sam(tq, candidate_seqs)
-
     print_stats(qt_results, tq_results, outfile)
 
 
-if __name__ == "__main__":
+def main():
+    """Compute assembly evaluation statistics from candidate and truth SAM files."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--truth",     required=True, help="Truth FASTA file")
+    parser.add_argument("--candidate", required=True, help="Candidate FASTA file")
+    parser.add_argument("--qt",        required=True, help="Candidate→truth SAM file")
+    parser.add_argument("--tq",        required=True, help="Truth→candidate SAM file")
+    parser.add_argument("--output",    required=True, help="Output statistics file")
+    args = parser.parse_args()
+    run(args.truth, args.candidate, args.qt, args.tq, args.output)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    run(                                        # type: ignore[name-defined]
+        snakemake.input["truth"],              # type: ignore[name-defined]
+        snakemake.input["candidate"],          # type: ignore[name-defined]
+        snakemake.input["qt"],                 # type: ignore[name-defined]
+        snakemake.input["tq"],                 # type: ignore[name-defined]
+        snakemake.output[0],                   # type: ignore[name-defined]
+    )
+except NameError:
     main()

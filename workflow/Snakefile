@@ -2,12 +2,24 @@
 # LARGE_MEM = 8192
 # LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
 
+report: "report/workflow.rst"
+
 wildcard_constraints:
     truth_contig="[^/]+"
 
 rule all:
     input:
-        expand("{truth_contig}/evaluate/summary.{solver}_{type}.txt", truth_contig=config["truth_contigs"], solver=["mqlib", "gurobi"], type=["seq","cons"])
+        expand(
+            "{truth_contig}/evaluate/summary.{solver}_{type}.txt", 
+            truth_contig=config["truth_contigs"], 
+            solver=["mqlib", "gurobi"], 
+            type=["seq","cons"]
+        ),
+        expand(
+            "{truth_contig}/evaluate/classification.{solver}.txt", 
+            truth_contig=config["truth_contigs"], 
+            solver=["mqlib", "gurobi"], 
+        ),
 
 include: "rules/build_pangenome.smk"
 include: "rules/qubo.smk"

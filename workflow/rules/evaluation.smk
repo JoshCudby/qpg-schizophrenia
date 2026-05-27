@@ -90,24 +90,118 @@ rule stats:
         "../scripts/candidate_stats.py"
 
 
+rule herv_align_truth:
+    """
+    Align the HERV-K(C4) reference against a truth contig with minimap2.
+    Outputs a PAF file used by classify_c4 to locate HERV insertions.
+    """
+    input:
+        fasta="{truth_contig}/bwa_index/{truth_contig}.{truth_number}.fa",
+        herv="resources/herv_k_c4.fa"
+    output:
+        "{truth_contig}/herv_align/truth.{truth_number}.paf"
+    threads: 4
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/herv_align/truth.{truth_number}.log"
+    shell:
+        "minimap2 -c -x asm10 -t {threads} {input.herv} {input.fasta} "
+        "> {output} 2> {log}"
+
+
+rule herv_align_candidate:
+    """
+    Align the HERV-K(C4) reference against a candidate contig with minimap2.
+    Outputs a PAF file used by classify_c4 to locate HERV insertions.
+    """
+    input:
+        fasta="{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.fa",
+        herv="resources/herv_k_c4.fa"
+    output:
+        "{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.paf"
+    threads: 4
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.log"
+    shell:
+        "minimap2 -c -x asm10 -t {threads} {input.herv} {input.fasta} "
+        "> {output} 2> {log}"
+
+
+rule classify_c4:
+    """
+    Classify the C4 A/B and L/S types.
+    HERV-K(C4) insertions are detected from minimap2 PAF alignments rather
+    than k-mer probes, giving robust detection across the full ~6 kb body.
+    """
+    input:
+        truth=lambda wildcards: expand(
+            "{truth_contig}/bwa_index/{truth_contig}.{truth_number}.fa",
+            truth_contig=wildcards.truth_contig,
+            truth_number=[1, 2]
+        ),
+        candidate=lambda wildcards: expand(
+            "{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.fa",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            type=["seq", "cons"],
+            time_limit=config["time_limits"],
+            number=[0,1]
+        ),
+        truth_paf=lambda wildcards: expand(
+            "{truth_contig}/herv_align/truth.{truth_number}.paf",
+            truth_contig=wildcards.truth_contig,
+            truth_number=[1, 2]
+        ),
+        candidate_paf=lambda wildcards: expand(
+            "{truth_contig}/herv_align/{solver}.{type}.{time_limit}.{number}.paf",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            type=["seq", "cons"],
+            time_limit=config["time_limits"],
+            number=[0,1]
+        )
+    output:
+        report(
+            "{truth_contig}/evaluate/classification.{solver}.txt",
+            caption="../report/classify_c4.rst",
+            category="C4 Classification",
+            subcategory="{truth_contig}",
+        )
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/evaluate/classify.{solver}.log",
+        stderr="logs/{truth_contig}/evaluate/classify.{solver}.err",
+    script:
+        "../scripts/classify_c4.py"
+
+
 rule summarize_evaluations:
     input:
-        lambda wildcards: expand(
+        evals=lambda wildcards: expand(
             "{truth_contig}/evaluate/{solver}_eval_{type}.{time_limit}.{number}.{truth_contig}.{truth_number}.txt",
             truth_contig=wildcards.truth_contig,
             solver=wildcards.solver,
             type=wildcards.type,
-            time_limit=config["mqlib_time_limits"],
+            time_limit=config["time_limits"],
             number=[0, 1],
             truth_number=[1, 2]
-        )
+        ),
+        classification="{truth_contig}/evaluate/classification.{solver}.txt",
     output:
-        "{truth_contig}/evaluate/summary.{solver}_{type}.txt"
-    shell:
-        """
-        for f in {input}; do
-            echo "$f"
-            cat "$f"
-            echo
-        done > {output}
-        """
+        report(
+            "{truth_contig}/evaluate/summary.{solver}_{type}.txt",
+            caption="../report/summarize.rst",
+            category="Evaluation Summary",
+            subcategory="{truth_contig}",
+        )
+    log:
+        stdout="logs/{truth_contig}/evaluate/summarize.{solver}_{type}.log",
+        stderr="logs/{truth_contig}/evaluate/summarize.{solver}_{type}.err",
+    params:
+        time_limits=config["time_limits"],
+    script:
+        "../scripts/summarize_evaluations.py"

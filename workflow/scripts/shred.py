@@ -1,68 +1,78 @@
-import argparse
 import random
 import sys
+import argparse
 
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
-def reverse_complement(seq: str) -> str:
-    return seq.translate(COMPLEMENT)[::-1]
 
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
+
+def reverse_complement(seq: str) -> str:
+    """Return the reverse complement of a DNA sequence."""
+    return seq.translate(COMPLEMENT)[::-1]
 
 
 def shred(name: str, seq: str, length: int, err: float, depth: int,
           kmer: int, out_fh) -> None:
-    slen = len(seq)
-    if slen < length:
-        raise ValueError(f"Sequence '{name}' (length {slen}) is shorter than read length {length}")
+    """Generate simulated single-ended short reads from a sequence.
 
-    seq2 = seq + seq
-    rseq = reverse_complement(seq2)
+    Randomly subsamples fragments at the requested depth, choosing forward or
+    reverse strand with equal probability. Introduces substitution errors at
+    the given per-base rate. Output reads are written in FASTA format with
+    headers encoding the source name, start position, and read index.
 
-    mod_slen = slen + length
-    nreads = int(mod_slen / (length - kmer + 1) * depth)
+    Args:
+        name: Source sequence name used in read headers.
+        seq: Source sequence (should be uppercase DNA).
+        length: Target read length in bp.
+        err: Per-base substitution error rate as a fraction.
+        depth: Coverage depth multiplier.
+        kmer: K-mer size; corrects the read count for end-overlap effects.
+        out_fh: Output file handle to write FASTA reads.
+    """
+    seq_len = len(seq)
+    if seq_len < length:
+        raise ValueError(f"Sequence '{name}' (length {seq_len}) is shorter than read length {length}")
 
-    print(f"shred {name}, length {slen} => {nreads} reads", file=sys.stderr)
+    doubled_seq = seq + seq
+    rc_seq = reverse_complement(doubled_seq)
+    num_reads = int((seq_len + length) / (length - kmer + 1) * depth)
+
+    print(f"shred {name}, length {seq_len} => {num_reads} reads", file=sys.stderr)
 
     bases = list("ACGT")
 
-    for i in range(nreads):
-        pos = random.randint(0, slen + length - 1) - length
+    for i in range(num_reads):
+        pos = random.randint(0, seq_len + length - 1) - length
 
-        # Truncate pos and/or length for end overlaps
-        len2 = length
+        read_len = length
         if pos < 0:
-            len2 += pos
+            read_len += pos
             pos = 0
-        if pos + length >= slen:
-            len2 -= pos + length - slen
-        if len2 <= 0:
+        if pos + length >= seq_len:
+            read_len -= pos + length - seq_len
+        if read_len <= 0:
             continue
 
-        # Produce a subsequence and reverse-complement at random
         if random.random() >= 0.5:
-            sub = list(seq2[pos:pos + len2])
-            out_pos = pos + 1
+            read_bases = list(doubled_seq[pos:pos + read_len])
+            start_pos = pos + 1
         else:
-            sub = list(rseq[pos:pos + len2])
-            out_pos = slen - (pos + len2 - 1)
+            read_bases = list(rc_seq[pos:pos + read_len])
+            start_pos = seq_len - (pos + read_len - 1)
 
+        expected_errors = err * read_len
+        num_errors = int(expected_errors)
+        if random.random() < expected_errors - num_errors:
+            num_errors += 1
 
-        # Introduce sequencing errors
-        nerr = err * len2
-        ierr = int(nerr)
-        if random.random() < nerr - ierr:
-            ierr += 1
-
-        for _ in range(ierr):
-            p = random.randint(0, len2 - 1)
-            original = sub[p]
+        for _ in range(num_errors):
+            p = random.randint(0, read_len - 1)
+            original = read_bases[p]
             new_base = original
             while new_base == original:
                 new_base = random.choice(bases)
-            sub[p] = new_base
+            read_bases[p] = new_base
 
-        out_fh.write(f">{name}#{out_pos}#{i}\n{''.join(sub)}\n")
+        out_fh.write(f">{name}#{start_pos}#{i}\n{''.join(read_bases)}\n")
 
 
 def parse_fasta(fh):
@@ -74,8 +84,7 @@ def parse_fasta(fh):
         if line.startswith(">"):
             if name is not None:
                 yield name, "".join(seq_parts)
-            header = line[1:].split()[0]
-            name = header
+            name = line[1:].split()[0]
             seq_parts = []
         else:
             seq_parts.append(line)
@@ -83,40 +92,49 @@ def parse_fasta(fh):
         yield name, "".join(seq_parts)
 
 
-def main():
-    """
-    Shreds a FASTA file into a series of small reads, randomly subsampled
-    many times over in either orientation. Errors may be introduced too.
-
-    The purpose of this is to simulate short-read sequencing (single ended)
-    of a sample so we can compare kmer mapping of sequenced fragments vs the
-    one complete original fasta entry.
-
-    Usage:
-        python shred.py [options] in.fa out.fa
-
-    Options:
-        -l, --length INT    Read length (default: 100)
-        -e, --err FLOAT     Error fraction (default: 0)
-        -d, --depth INT     Coverage depth (default: 50)
-        -s, --seed INT      Random seed (default: no seed)
-        -k, --kmer INT      kmer size, corrects depth for end mismatches (default: 14)
-    """
-    if snakemake.params[0] >= 0:
-        random.seed(snakemake.params[0])
-
-    with open(snakemake.input[0], "r") as in_fh, open(snakemake.output[0], "w") as out_fh:
+def run(input_path: str, output_path: str, length: int, err: float,
+        depth: int, kmer: int, seed: int = -1) -> None:
+    """Shred all sequences in input_path and write reads to output_path."""
+    if seed >= 0:
+        random.seed(seed)
+    with open(input_path, "r") as in_fh, open(output_path, "w") as out_fh:
         for name, seq in parse_fasta(in_fh):
-            shred(
-                name=name,
-                seq=seq.upper(),
-                length=snakemake.params[1],
-                err=snakemake.params[2],
-                depth=snakemake.params[3],
-                kmer=snakemake.params[4],
-                out_fh=out_fh,
-            )
+            shred(name=name, seq=seq.upper(), length=length, err=err,
+                  depth=depth, kmer=kmer, out_fh=out_fh)
 
 
-if __name__ == "__main__":
+def main():
+    """Shred a FASTA file into simulated short reads."""
+    parser = argparse.ArgumentParser(
+        description="Generate simulated short reads from a FASTA file."
+    )
+    parser.add_argument("input", help="Input FASTA file")
+    parser.add_argument("output", help="Output FASTA file of simulated reads")
+    parser.add_argument("-l", "--length", type=int, default=100,
+                        help="Read length in bp (default: 100)")
+    parser.add_argument("-e", "--err", type=float, default=0.0,
+                        help="Per-base error rate (default: 0)")
+    parser.add_argument("-d", "--depth", type=int, default=50,
+                        help="Coverage depth (default: 50)")
+    parser.add_argument("-s", "--seed", type=int, default=-1,
+                        help="Random seed, -1 for none (default: -1)")
+    parser.add_argument("-k", "--kmer", type=int, default=14,
+                        help="K-mer size for depth correction (default: 14)")
+    args = parser.parse_args()
+    run(args.input, args.output, args.length, args.err, args.depth, args.kmer, args.seed)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    run(                                        # type: ignore[name-defined]
+        snakemake.input[0],                    # type: ignore[name-defined]
+        snakemake.output[0],                   # type: ignore[name-defined]
+        length=snakemake.params[1],            # type: ignore[name-defined]
+        err=snakemake.params[2],               # type: ignore[name-defined]
+        depth=snakemake.params[3],             # type: ignore[name-defined]
+        kmer=snakemake.params[4],              # type: ignore[name-defined]
+        seed=snakemake.params[0],              # type: ignore[name-defined]
+    )
+except NameError:
     main()

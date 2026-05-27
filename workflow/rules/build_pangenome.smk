@@ -1,6 +1,26 @@
 import os
 import re
 
+
+rule extract_herv_reference:
+    """
+    Extract the HERV-K(C4) body sequence from GRCh38 chr6 (C4AL insertion,
+    chr6:31,985,101-31,991,058). The C4BL insertion is 100% identical so one
+    reference covers both.
+    """
+    input:
+        config["chr6"]
+    output:
+        "resources/herv_k_c4.fa"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/herv_reference/extract.log"
+    shell:
+        "(samtools faidx {input} chr6:31985101-31991058 | "
+        "sed '1s/.*/\>HERV_K_C4/' > {output}) 2> {log}"
+
+
 checkpoint extract_contigs:
     input:
         config["chr6_c4_gfa"]
@@ -53,7 +73,6 @@ rule aggregate_truth:
         "cat {input} > {output}; "
 
 
-# TODO: does this make temp files in the working directory?
 rule alfapang:
     input:
         "{truth_contig}/aggregate/non_truth.fa"
@@ -72,10 +91,12 @@ rule alfapang:
 
 rule simplify_alfapang:
     input:
-        "{truth_contig}/alfapang/alfapang.gfa"
+        gfa="{truth_contig}/alfapang/alfapang.gfa",
+        non_truth_contigs=aggregate_non_truth_input
     output:
         smooth="{truth_contig}/alfapang/alfapang.smooth.gfa",
         simplify="{truth_contig}/alfapang/alfapang.simplify.gfa",
+        grafted="{truth_contig}/alfapang/alfapang.simplify.grafted.gfa",
         nopaths="{truth_contig}/alfapang/alfapang.simplify.nopaths.gfa",
         og="{truth_contig}/alfapang/alfapang.final.og",
         final="{truth_contig}/alfapang/alfapang.final.gfa",
@@ -85,17 +106,73 @@ rule simplify_alfapang:
         stdout="logs/{truth_contig}/alfapang/simplify.log",
         stderr="logs/{truth_contig}/alfapang/simplify.err"
     params:
+        r=lambda wildcards: len(aggregate_non_truth_input(wildcards)),
+        P=config["reference_short_name"],
         m=5,
-        r=50,
-        P=config["reference_short_name"]
-    shell:   
+        graft_script=os.path.join(workflow.basedir, "scripts", "graft_c4b_bubble.py"),
+    shell:
         """
-        smoothxg -g {input} -r {params.r} -V -o {output.smooth} -b {wildcards.truth_contig} > {log.stdout} 2> {log.stderr}; 
-        (vg simplify -m {params.m} -P {params.P} {output.smooth} > {output.simplify}; 
-        cat {output.simplify} | grep '^[H|S|L]' - > {output.nopaths}; 
-        odgi unchop -i {output.nopaths} -o {output.og}; 
+        smoothxg -g {input.gfa} -r {params.r} -V -o {output.smooth} -b {wildcards.truth_contig} > {log.stdout} 2> {log.stderr};
+        (vg simplify -m {params.m} -P {params.P} {output.smooth} > {output.simplify};
+        python {params.graft_script} {output.smooth} {output.simplify} {output.grafted} > {log.stdout};
+        cat {output.grafted} | grep '^[H|S|L]' - > {output.nopaths};
+        odgi unchop -i {output.nopaths} -o {output.og};
         odgi view -g -i {output.og} > {output.final}) 2>> {log.stderr}
         """
+
+
+rule verify_c4_diagnostics:
+    input:
+        "{truth_contig}/alfapang/alfapang.final.gfa"
+    output:
+        report(
+            "{truth_contig}/alfapang/c4_diagnostics.txt",
+            caption="../report/c4_diagnostics.rst",
+            category="QC",
+            subcategory="{truth_contig}",
+        )
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/alfapang/c4_diagnostics.log",
+        "logs/{truth_contig}/alfapang/c4_diagnostics.err"
+    params:
+        reference=config["reference_short_name"]
+    script:
+        "../scripts/verify_c4_graph.py"
+
+
+rule align_herv:
+    input:
+        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
+        herv="resources/herv_k_c4.fa"
+    output:
+        "{truth_contig}/alfapang/alfapang.final.herv.gaf"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/alfapang/align_herv.log"
+    shell:
+        "minigraph {input.gfa} {input.herv} > {output} 2> {log};"
+
+
+rule verify_herv_insertion:
+    input:
+        gaf="{truth_contig}/alfapang/alfapang.final.herv.gaf"
+    output:
+        out=report(
+            "{truth_contig}/alfapang/herv_diagnostics.txt",
+            caption="../report/herv_diagnostics.rst",
+            category="QC",
+            subcategory="{truth_contig}",            
+        )
+    conda:
+        "../envs/environment.yaml"
+    log:
+        "logs/{truth_contig}/alfapang/verify_herv_insertion.log",
+        "logs/{truth_contig}/alfapang/verify_herv_insertion.err"
+    script:
+        "../scripts/verify_herv_insertion.py"
 
 
 rule shred_truth:
@@ -121,15 +198,18 @@ rule shred_truth:
 rule minigraph_cov:
     input:
         fa="{truth_contig}/shred/truth.shred.fa",
-        gfa="{truth_contig}/alfapang/alfapang.final.gfa"
+        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
+        qc="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv="{truth_contig}/alfapang/herv_diagnostics.txt"
     output:
         "{truth_contig}/minigraph_cov/mapped.mg"
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/minigraph_cov/minigraph_cov.log"
+        log="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
+        err="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
     shell:
-        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log}"
+        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.err}"
 
 
 rule tag_gfa:
@@ -140,14 +220,54 @@ rule tag_gfa:
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/minigraph_cov/tag_gfa.log"
+        stdout="logs/{truth_contig}/minigraph_cov/tag_gfa.log",
+        stderr="logs/{truth_contig}/minigraph_cov/tag_gfa.err"
     script:
         "../scripts/tag_gfa_mg.py" 
 
 
+def _parse_diagnostic_nodes(*diag_files):
+    """Return a deduplicated list of node IDs from c4/herv diagnostic txt files."""
+    seen = set()
+    nodes = []
+    for path in diag_files:
+        with open(path) as fh:
+            for line in fh:
+                for match in re.finditer(r"nodes=\[([^\]]+)\]", line):
+                    for raw in match.group(1).split(","):
+                        n = raw.strip().strip("'\"")
+                        if n and n not in seen:
+                            seen.add(n)
+                            nodes.append(n)
+    return nodes
+
+
+rule trim_edges:
+    input:
+        gfa="{truth_contig}/minigraph_cov/tagged.gfa",
+        c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt"
+    output:
+        "{truth_contig}/minigraph_cov/trimmed.gfa"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/minigraph_cov/trimmed.log",
+        stderr="logs/{truth_contig}/minigraph_cov/trimmed.err"
+    params:
+        level=2,
+        node_depth=3,
+        edge_depth=1,
+        diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
+            input.c4_diag, input.herv_diag
+        ),
+    script:
+        "../scripts/trim_edges.py"     
+
+
 rule sort_gfa:
     input:
-        "{truth_contig}/minigraph_cov/tagged.gfa"
+        "{truth_contig}/minigraph_cov/trimmed.gfa"
     output:
         "{truth_contig}/minigraph_cov/sorted.gfa"
     conda:

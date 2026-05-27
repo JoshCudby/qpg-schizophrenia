@@ -25,5 +25,5 @@ seqfile:
 
 coverage:
   30
-mqlib_time_limit:
+time_limits:
   10
