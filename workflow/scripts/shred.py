@@ -1,5 +1,6 @@
 import random
 import sys
+import argparse
 
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
@@ -7,10 +8,6 @@ COMPLEMENT = str.maketrans("ACGT", "TGCA")
 def reverse_complement(seq: str) -> str:
     """Return the reverse complement of a DNA sequence."""
     return seq.translate(COMPLEMENT)[::-1]
-
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
 
 
 def shred(name: str, seq: str, length: int, err: float, depth: int,
@@ -95,23 +92,49 @@ def parse_fasta(fh):
         yield name, "".join(seq_parts)
 
 
-def main():
-    """Shred all sequences in the input FASTA into simulated short reads."""
-    if snakemake.params[0] >= 0:
-        random.seed(snakemake.params[0])
-
-    with open(snakemake.input[0], "r") as in_fh, open(snakemake.output[0], "w") as out_fh:
+def run(input_path: str, output_path: str, length: int, err: float,
+        depth: int, kmer: int, seed: int = -1) -> None:
+    """Shred all sequences in input_path and write reads to output_path."""
+    if seed >= 0:
+        random.seed(seed)
+    with open(input_path, "r") as in_fh, open(output_path, "w") as out_fh:
         for name, seq in parse_fasta(in_fh):
-            shred(
-                name=name,
-                seq=seq.upper(),
-                length=snakemake.params[1],
-                err=snakemake.params[2],
-                depth=snakemake.params[3],
-                kmer=snakemake.params[4],
-                out_fh=out_fh,
-            )
+            shred(name=name, seq=seq.upper(), length=length, err=err,
+                  depth=depth, kmer=kmer, out_fh=out_fh)
 
 
-if __name__ == "__main__":
+def main():
+    """Shred a FASTA file into simulated short reads."""
+    parser = argparse.ArgumentParser(
+        description="Generate simulated short reads from a FASTA file."
+    )
+    parser.add_argument("input", help="Input FASTA file")
+    parser.add_argument("output", help="Output FASTA file of simulated reads")
+    parser.add_argument("-l", "--length", type=int, default=100,
+                        help="Read length in bp (default: 100)")
+    parser.add_argument("-e", "--err", type=float, default=0.0,
+                        help="Per-base error rate (default: 0)")
+    parser.add_argument("-d", "--depth", type=int, default=50,
+                        help="Coverage depth (default: 50)")
+    parser.add_argument("-s", "--seed", type=int, default=-1,
+                        help="Random seed, -1 for none (default: -1)")
+    parser.add_argument("-k", "--kmer", type=int, default=14,
+                        help="K-mer size for depth correction (default: 14)")
+    args = parser.parse_args()
+    run(args.input, args.output, args.length, args.err, args.depth, args.kmer, args.seed)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    run(                                        # type: ignore[name-defined]
+        snakemake.input[0],                    # type: ignore[name-defined]
+        snakemake.output[0],                   # type: ignore[name-defined]
+        length=snakemake.params[1],            # type: ignore[name-defined]
+        err=snakemake.params[2],               # type: ignore[name-defined]
+        depth=snakemake.params[3],             # type: ignore[name-defined]
+        kmer=snakemake.params[4],              # type: ignore[name-defined]
+        seed=snakemake.params[0],              # type: ignore[name-defined]
+    )
+except NameError:
     main()

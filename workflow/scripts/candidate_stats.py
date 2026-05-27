@@ -5,7 +5,7 @@ combined assembly evaluation statistics.
 
 Usage:
     candidate_stats.py --truth truth.fa --candidate candidate.fa
-                       --qt qt.sam --tq tq.sam
+                       --qt qt.sam --tq tq.sam --output stats.txt
 
 Output columns:
     rname  len-t  len-q  covered  %used  ncontig  nbreaks  nindel  ndiff  %identity
@@ -13,10 +13,7 @@ Output columns:
 
 import re
 import sys
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
-print('Starting candidate_stats.py')
+import argparse
 
 INDEL_MAX = 10
 DIFF_MAX  = 100
@@ -208,13 +205,13 @@ def process_sam(sam_path: str, rseq: dict[str, str]) -> dict[str, dict]:
             n_diffs += 1
 
         results[rname] = {
-            "len":           rlen,
-            "covered":       covered,
-            "ncontigs":      ncontigs[rname],
-            "nbreaks":       nbreaks[rname],
-            "nindels":       nindels[rname],
-            "ndiffs":        n_diffs,
-            "match_count":   match_count,
+            "len":            rlen,
+            "covered":        covered,
+            "ncontigs":       ncontigs[rname],
+            "nbreaks":        nbreaks[rname],
+            "nindels":        nindels[rname],
+            "ndiffs":         n_diffs,
+            "match_count":    match_count,
             "mismatch_count": mismatch_count,
         }
 
@@ -264,22 +261,36 @@ def print_stats(qt_results: dict, tq_results: dict, outfile: str) -> None:
             )
 
 
-def main():
-    """Run candidate stats evaluation from snakemake inputs."""
-    truth     = snakemake.input["truth"]
-    candidate = snakemake.input["candidate"]
-    qt        = snakemake.input["qt"]
-    tq        = snakemake.input["tq"]
-    outfile   = snakemake.output[0]
-
+def run(truth: str, candidate: str, qt: str, tq: str, outfile: str) -> None:
+    """Compute and write assembly evaluation statistics from SAM alignment files."""
     truth_seqs     = load_fasta(truth)
     candidate_seqs = load_fasta(candidate)
-
     qt_results = process_sam(qt, truth_seqs)
     tq_results = process_sam(tq, candidate_seqs)
-
     print_stats(qt_results, tq_results, outfile)
 
 
-if __name__ == "__main__":
+def main():
+    """Compute assembly evaluation statistics from candidate and truth SAM files."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--truth",     required=True, help="Truth FASTA file")
+    parser.add_argument("--candidate", required=True, help="Candidate FASTA file")
+    parser.add_argument("--qt",        required=True, help="Candidate→truth SAM file")
+    parser.add_argument("--tq",        required=True, help="Truth→candidate SAM file")
+    parser.add_argument("--output",    required=True, help="Output statistics file")
+    args = parser.parse_args()
+    run(args.truth, args.candidate, args.qt, args.tq, args.output)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    run(                                        # type: ignore[name-defined]
+        snakemake.input["truth"],              # type: ignore[name-defined]
+        snakemake.input["candidate"],          # type: ignore[name-defined]
+        snakemake.input["qt"],                 # type: ignore[name-defined]
+        snakemake.input["tq"],                 # type: ignore[name-defined]
+        snakemake.output[0],                   # type: ignore[name-defined]
+    )
+except NameError:
     main()

@@ -1,8 +1,6 @@
 import re
 import sys
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
+import argparse
 
 
 def tag_gfa(infile_path: str, outfile_path: str) -> None:
@@ -29,4 +27,20 @@ def tag_gfa(infile_path: str, outfile_path: str) -> None:
                 outfile.write(f"{line}\tEC:i:{edge_count}\n")
 
 
-tag_gfa(snakemake.input[0], snakemake.output[0])
+def main():
+    """Tag a GFA file with KC, SC, and EC coverage tags."""
+    parser = argparse.ArgumentParser(
+        description="Add KC, SC, and EC coverage tags to a GFA file based on the dc field."
+    )
+    parser.add_argument("input", help="Input GFA file")
+    parser.add_argument("output", help="Output tagged GFA file")
+    args = parser.parse_args()
+    tag_gfa(args.input, args.output)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    tag_gfa(snakemake.input[0], snakemake.output[0])   # type: ignore[name-defined]
+except NameError:
+    main()

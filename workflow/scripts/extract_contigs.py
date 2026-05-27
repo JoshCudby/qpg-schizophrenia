@@ -1,9 +1,7 @@
 import re
 import sys
 import os
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
+import argparse
 
 
 def reverse_complement(seq: str) -> str:
@@ -27,40 +25,64 @@ def parse_sample_name(path_name: str) -> str:
     return path_name + ".0"
 
 
-out_dir = snakemake.output[0]
-os.makedirs(out_dir, exist_ok=True)
+def extract_contigs(gfa_path: str, out_dir: str) -> None:
+    """Extract per-path FASTA sequences from a GFA file into out_dir.
 
-segments = {}
-gfa_paths = []
+    Reads segment sequences and path definitions from the GFA, reconstructs
+    each path's sequence by concatenating oriented node sequences, and writes
+    one FASTA file per path named by the sample/haplotype derived from the
+    path name.
+    """
+    os.makedirs(out_dir, exist_ok=True)
 
-with open(snakemake.input[0], 'r') as gfa_file:
-    for line in gfa_file:
-        fields = line.rstrip('\n').split('\t')
-        if not fields:
-            continue
+    segments = {}
+    gfa_paths = []
 
-        if fields[0] == 'S':
-            segments[fields[1]] = fields[2].upper()
+    with open(gfa_path, 'r') as gfa_file:
+        for line in gfa_file:
+            fields = line.rstrip('\n').split('\t')
+            if not fields:
+                continue
+            if fields[0] == 'S':
+                segments[fields[1]] = fields[2].upper()
+            elif fields[0] == 'P':
+                path_nodes = [(seg[:-1], seg[-1]) for seg in fields[2].split(',')]
+                gfa_paths.append((fields[1], path_nodes))
 
-        elif fields[0] == 'P':
-            path_nodes = [(seg[:-1], seg[-1]) for seg in fields[2].split(',')]
-            gfa_paths.append((fields[1], path_nodes))
+    for path_name, path_nodes in gfa_paths:
+        seq_parts = []
+        for node, strand in path_nodes:
+            if node not in segments:
+                print(f"Warning: node '{node}' not found in GFA segments", file=sys.stderr)
+                continue
+            node_seq = segments[node]
+            if strand == '-':
+                node_seq = reverse_complement(node_seq)
+            seq_parts.append(node_seq)
 
-for path_name, path_nodes in gfa_paths:
-    seq_parts = []
-    for node, strand in path_nodes:
-        if node not in segments:
-            print(f"Warning: node '{node}' not found in GFA segments", file=sys.stderr)
-            continue
-        node_seq = segments[node]
-        if strand == '-':
-            node_seq = reverse_complement(node_seq)
-        seq_parts.append(node_seq)
+        header = parse_sample_name(path_name)
+        out_path = os.path.join(out_dir, f"{header}.fa")
+        with open(out_path, 'w') as out_file:
+            out_file.write(f">{header}\n")
+            out_file.write(''.join(seq_parts) + '\n')
 
-    header = parse_sample_name(path_name)
-    out_path = os.path.join(out_dir, f"{header}.fa")
-    with open(out_path, 'w') as out_file:
-        out_file.write(f">{header}\n")
-        out_file.write(''.join(seq_parts) + '\n')
+    print(f"Wrote {len(gfa_paths)} FASTA file(s) to {out_dir}/", file=sys.stderr)
 
-print(f"Wrote {len(gfa_paths)} FASTA file(s) to {out_dir}/", file=sys.stderr)
+
+def main():
+    """Extract per-path FASTA sequences from a GFA file."""
+    parser = argparse.ArgumentParser(
+        description="Extract per-path FASTA sequences from a GFA file."
+    )
+    parser.add_argument("gfa", help="Input GFA file")
+    parser.add_argument("output_dir", help="Output directory for FASTA files")
+    args = parser.parse_args()
+    extract_contigs(args.gfa, args.output_dir)
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    extract_contigs(snakemake.input[0], snakemake.output[0])   # type: ignore[name-defined]
+except NameError:
+    main()

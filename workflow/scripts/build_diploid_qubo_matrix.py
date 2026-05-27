@@ -2,48 +2,14 @@ import numpy as np
 from itertools import product
 import pickle
 import sys
-import gfapy
+import argparse
 import networkx as nx
 
-
-def estimate_copy_numbers(gfa: gfapy.Gfa) -> list[int]:
-    """Estimate integer copy numbers for each segment from its SC sequence-coverage tag."""
-    return [
-        int(segment_line.get("SC") / snakemake.params.coverage + 0.65)
-        for segment_line in gfa.segments
-    ]
+from common.graph_utils import oriented_graph_with_copy_numbers
 
 
-def oriented_graph_with_copy_numbers(filename: str) -> nx.DiGraph:
-    """Read a GFA into a directed graph with positive and negative oriented nodes.
-
-    Each undirected GFA segment becomes two directed nodes (<name>_+ and <name>_-),
-    weighted by estimated copy number from the SC coverage tag. Each GFA edge
-    becomes two directed edges (forward and reverse-complement traversal).
-    """
-    gfa = gfapy.Gfa.from_file(filename, vlevel=0)
-    copy_numbers = estimate_copy_numbers(gfa)
-    print([(gfa.segments[idx].name, copy_numbers[idx]) for idx in range(len(gfa.segments))])
-
-    graph = nx.DiGraph()
-    for index, segment_line in enumerate(gfa.segments):
-        graph.add_node(f'{segment_line.name}_+', weight=copy_numbers[index], length=segment_line.LN)
-        graph.add_node(f'{segment_line.name}_-', weight=copy_numbers[index], length=segment_line.LN)
-    for edge_line in gfa.edges:
-        src_seg = edge_line.sid1
-        dst_seg = edge_line.sid2
-        graph.add_edges_from([
-            (f'{src_seg.name}_{src_seg.orient}', f'{dst_seg.name}_{dst_seg.orient}'),
-        ])
-        src_seg.invert()
-        dst_seg.invert()
-        graph.add_edges_from([
-            (f'{dst_seg.name}_{dst_seg.orient}', f'{src_seg.name}_{src_seg.orient}'),
-        ])
-    return graph
-
-
-def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, int]:
+def qubo_matrix_from_graph(graph: nx.DiGraph,
+                            diagnostic_nodes: list[str]) -> tuple[np.ndarray, float, int, int]:
     """Construct the QUBO matrix for a diploid path-finding problem on a node-weighted graph.
 
     The formulation encodes two simultaneous paths (haplotypes) through the graph
@@ -109,7 +75,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     weights = np.array([graph.nodes[nodes[2 * i]]["weight"] for i in range(V)])
     node_scalings = np.array([1] * V)
     print(nodes)
-    for node_name in snakemake.params.diagnostic_nodes:
+    for node_name in diagnostic_nodes:
         print(f'Increasing weight on node {node_name}')
         node_scalings[nodes.index(node_name + '_+') // 2] *= 5
 
@@ -127,41 +93,68 @@ def qubo_matrix_from_graph(graph: nx.DiGraph) -> tuple[np.ndarray, float, int, i
     return Q, offset, T, V
 
 
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
+def run(gfa_path: str, output_pkl: str, output_mqlib: str,
+        coverage: float, diagnostic_nodes: list[str]) -> None:
+    """Build and save the QUBO matrix from a GFA graph."""
+    print('Building graph')
+    oriented_graph = oriented_graph_with_copy_numbers(gfa_path, coverage)
+    print('Building QUBO data')
+    Q, offset, T, V = qubo_matrix_from_graph(oriented_graph, diagnostic_nodes)
 
-filepath = snakemake.input[0]
+    print('Saving data')
+    to_save = {
+        'Q': Q.tolist(),
+        'offset': offset,
+        'T': T,
+        'V': V,
+        'graph': oriented_graph
+    }
+    print(f'Offset: {offset}')
+    print(f'T: {T}, V: {V}')
+    with open(output_pkl, 'wb') as file:
+        pickle.dump(to_save, file)
 
-print('Building graph')
-oriented_graph = oriented_graph_with_copy_numbers(filepath)
-print('Building QUBO data')
-Q, offset, T, V = qubo_matrix_from_graph(oriented_graph)
+    print('Writing to MQLib format')
+    upper_triangular = np.triu(Q)
+    nonzero_indices  = np.nonzero(upper_triangular)
+    nonzero_count    = int(nonzero_indices[0].shape[0])
 
-print('Saving data')
-to_save = {
-    'Q': Q.tolist(),
-    'offset': offset,
-    'T': T,
-    'V': V,
-    'graph': oriented_graph
-}
-print(f'Offset: {offset}')
-print(f'T: {T}, V: {V}')
-with open(snakemake.output[0], 'wb') as file:
-    pickle.dump(to_save, file)
+    with open(output_mqlib, 'w') as f:
+        f.write(f'{Q.shape[0]} {nonzero_count}\n')
+        write_buffer = ''
+        for i in range(len(nonzero_indices[0])):
+            write_buffer += f'{nonzero_indices[0][i] + 1} {nonzero_indices[1][i] + 1} {-Q[nonzero_indices[0][i], nonzero_indices[1][i]]} \n'
+            if i % 500 == 0:
+                f.write(write_buffer)
+                write_buffer = ''
+        f.write(write_buffer)
 
-print('Writing to MQLib format')
 
-upper_triangular = np.triu(Q)
-nonzero_indices  = np.nonzero(upper_triangular)
-nonzero_count    = int(nonzero_indices[0].shape[0])
+def main():
+    """Build a diploid QUBO matrix from a GFA pangenome graph."""
+    parser = argparse.ArgumentParser(
+        description="Construct a QUBO matrix for diploid path-finding from a GFA graph."
+    )
+    parser.add_argument("gfa",          help="Input GFA file")
+    parser.add_argument("output_pkl",   help="Output pickle file (.pkl)")
+    parser.add_argument("output_mqlib", help="Output MQLib text file")
+    parser.add_argument("--coverage", type=float, required=True,
+                        help="Mean sequencing coverage (used for copy-number estimation)")
+    parser.add_argument("--diagnostic-nodes", nargs="*", default=[],
+                        help="Node names whose visit-count penalty should be upweighted")
+    args = parser.parse_args()
+    run(args.gfa, args.output_pkl, args.output_mqlib, args.coverage, args.diagnostic_nodes)
 
-with open(snakemake.output[1], 'w') as f:
-    f.write(f'{Q.shape[0]} {nonzero_count}\n')
-    write_buffer = ''
-    for i in range(len(nonzero_indices[0])):
-        write_buffer += f'{nonzero_indices[0][i] + 1} {nonzero_indices[1][i] + 1} {-Q[nonzero_indices[0][i], nonzero_indices[1][i]]} \n'
-        if i % 500 == 0:
-            f.write(write_buffer)
-            write_buffer = ''
-    f.write(write_buffer)
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")                         # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")                         # type: ignore[name-defined]
+    run(                                                              # type: ignore[name-defined]
+        snakemake.input[0],                                          # type: ignore[name-defined]
+        snakemake.output[0],                                         # type: ignore[name-defined]
+        snakemake.output[1],                                         # type: ignore[name-defined]
+        snakemake.params.coverage,                                   # type: ignore[name-defined]
+        snakemake.params.diagnostic_nodes,                           # type: ignore[name-defined]
+    )
+except NameError:
+    main()

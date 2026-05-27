@@ -1,9 +1,6 @@
 import sys
 import re
-
-sys.stdout = open(snakemake.log[0], "w")
-sys.stderr = open(snakemake.log[1], "w")
-
+import argparse
 
 _EDGE_RE = re.compile(r'^L\t(\S+)\t[+-]\t(\S+)\t[+-].*EC:i:(\d+)')
 _NODE_SC_RE = re.compile(r'SC:f:(\d+(?:\.\d+)?)')
@@ -319,18 +316,14 @@ def merge_linear_chains(node: dict, edge: list, edge_in: dict, edge_out: dict,
             break
 
 
-def main():
-    """Trim and simplify a GFA graph by culling low-evidence edges and nodes."""
-    level          = snakemake.params.level           # type: ignore[name-defined]
-    min_node_depth = snakemake.params.node_depth      # type: ignore[name-defined]
-    min_edge_depth = snakemake.params.edge_depth      # type: ignore[name-defined]
-    protected      = set(snakemake.params.diagnostic_nodes)  # type: ignore[name-defined]
-
+def run(gfa_path: str, output_path: str, level: int, min_node_depth: float,
+        min_edge_depth: int, protected: set) -> None:
+    """Trim and simplify a GFA graph, writing the result to output_path."""
     print(f"level={level} min_node_depth={min_node_depth} min_edge_depth={min_edge_depth}",
           file=sys.stderr)
     print(f"protected nodes: {sorted(protected)}", file=sys.stderr)
 
-    with open(snakemake.input.gfa, 'r') as f:  # type: ignore[name-defined]
+    with open(gfa_path, 'r') as f:
         lines = f.readlines()
     node, edge, edge_in, edge_out = parse_gfa(lines)
 
@@ -351,16 +344,46 @@ def main():
                             level, min_node_depth, min_edge_depth, protected)
         merge_linear_chains(node, edge, edge_in, edge_out, protected)
 
-    with open(snakemake.output[0], 'w') as f:  # type: ignore[name-defined]
+    with open(output_path, 'w') as f:
         f.write("H\tVN:Z:1.0\n")
         for n in sorted(node):
             if node[n] is not None:
                 f.write(f'{node[n]}\n')
-
         for e in edge:
             if e is not None:
                 f.write(f'{e}\n')
 
 
-if __name__ == '__main__':
+def main():
+    """Trim and simplify a GFA graph by culling low-evidence edges and nodes."""
+    parser = argparse.ArgumentParser(
+        description="Trim a GFA graph by culling low-evidence edges and isolated nodes."
+    )
+    parser.add_argument("gfa",    help="Input GFA file")
+    parser.add_argument("output", help="Output trimmed GFA file")
+    parser.add_argument("--level", type=int, default=2,
+                        help="Aggressiveness level (2=conservative, >3=most aggressive)")
+    parser.add_argument("--node-depth", type=float, default=0.0,
+                        help="Minimum SC node depth (default: 0)")
+    parser.add_argument("--edge-depth", type=int, default=0,
+                        help="Minimum EC edge depth (default: 0)")
+    parser.add_argument("--diagnostic-nodes", nargs="*", default=[],
+                        help="Node names to protect from culling")
+    args = parser.parse_args()
+    run(args.gfa, args.output, args.level, args.node_depth, args.edge_depth,
+        set(args.diagnostic_nodes))
+
+
+try:
+    sys.stdout = open(snakemake.log[0], "w")            # type: ignore[name-defined]
+    sys.stderr = open(snakemake.log[1], "w")            # type: ignore[name-defined]
+    run(                                                 # type: ignore[name-defined]
+        snakemake.input.gfa,                            # type: ignore[name-defined]
+        snakemake.output[0],                            # type: ignore[name-defined]
+        snakemake.params.level,                         # type: ignore[name-defined]
+        snakemake.params.node_depth,                    # type: ignore[name-defined]
+        snakemake.params.edge_depth,                    # type: ignore[name-defined]
+        set(snakemake.params.diagnostic_nodes),         # type: ignore[name-defined]
+    )
+except NameError:
     main()
