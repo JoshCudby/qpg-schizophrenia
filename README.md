@@ -74,12 +74,10 @@ pip install -r requirements.txt
 ```
 
 
-Other programs required by the pipeline are all installed in `/software/qpg/schizophrenia/bin`:
-- MQLib
-- Minigraph
-- AlfaPang
-- smoothxg
-If not on the Sanger cluster, install and add the binaries to $PATH.
+The following tools must be installed manually and added to `$PATH`:
+- **MQLib** [install here](https://github.com/mqlib/mqlib)
+- **AlfaPang** [install here](https://github.com/AdamCicherski/AlfaPang)
+On the Sanger cluster these are available at `/software/qpg/schizophrenia/bin`.
 
 
 ## Licenses
@@ -109,11 +107,13 @@ snakemake --sdm conda --configfile config/config_odgi.yaml -n -p
 ```bash
 snakemake --sdm conda --configfile config/config_odgi.yaml -c 16 -p -d <WORKING_DIRECTORY>
 ```
-On the Sanger cluster, use a working directory on lustre e.g. `/lustre/scratch127/qpg/schizophrenia/<output_dir>`
+On the Sanger cluster, use a working directory on lustre e.g. `/lustre/scratch127/qpg/schizophrenia/<output_dir>`.
+
+To override config (e.g. to do a quick test run with only short time limits), use the `--config` flag (e.g. `--config time_limits=10`).
 
 **LSF cluster:**
 ```bash
-snakemake --profile workflow/profiles/ --configfile config/config_odgi.yaml -d <WORKING_DIRECTORY>
+snakemake --profile workflow/profiles/ --configfile config/config_odgi.yaml -c 16 -d <WORKING_DIRECTORY>
 ```
 
 **Generate an HTML report:**

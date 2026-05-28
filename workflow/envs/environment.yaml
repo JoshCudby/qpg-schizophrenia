@@ -18,3 +18,7 @@ dependencies:
   - scipy = 1.17.1
   - biopython = 1.87
   - minimap2 >=2.28
+  - minigraph >=0.21
+  - smoothxg
+  - vg
+  - odgi
