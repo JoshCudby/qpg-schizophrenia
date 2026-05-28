@@ -21,6 +21,7 @@ def _parse_diagnostic_nodes(*diag_files):
 
 
 rule build_miqp:
+    """Build a Gurobi LP-format MIQP model from the coverage-annotated GFA."""
     input:
         gfa="{truth_contig}/minigraph_cov/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
@@ -42,6 +43,7 @@ rule build_miqp:
 
 
 rule build_qubo_matrix:
+    """Build the QUBO matrix (pickle) and MQLib text format from the coverage-annotated GFA."""
     input:
         gfa="{truth_contig}/minigraph_cov/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
@@ -65,6 +67,7 @@ rule build_qubo_matrix:
 
 # TODO: multithread several runs and collect best answer(s)?
 rule solve_mqlib:
+    """Run the MQLib QUBO heuristic solver (PALUBECKIS2004bMST2) at a given time limit."""
     input:
         "{truth_contig}/qubo_matrix/mqlib_input.txt"
     output:
@@ -82,6 +85,7 @@ rule solve_mqlib:
 
 # TODO: multithread several runs and collect best answer(s)?
 rule solve_gurobi:
+    """Run Gurobi on the QUBO binary optimisation problem at a given time limit."""
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl"
     output:
@@ -101,15 +105,16 @@ rule solve_gurobi:
 
 
 rule solve_gurobi_miqp:
+    """Run Gurobi on the MIQP arc-flow model at a given time limit."""
     input:
         lp="{truth_contig}/miqp/miqp_model.lp",
     output:
-        "{truth_contig}/gurobi/gurobi_miqp_solution.{time_limit}.txt"
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_solution.{time_limit}.txt"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/gurobi/gurobi_miqp_{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi/gurobi_miqp_{time_limit}.err",
+        stdout="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.log",
+        stder="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
     resources:
@@ -120,6 +125,13 @@ rule solve_gurobi_miqp:
 
 
 rule parse_solution:
+    """
+    Decode a QUBO binary solution vector (mqlib or gurobi) into haplotype
+    traversal paths. Constrained to mqlib|gurobi to avoid clashing with
+    parse_miqp_solution for the gurobi_miqp solver.
+    """
+    wildcard_constraints:
+        solver="mqlib|gurobi"
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/{solver}/{solver}_solution.{time_limit}.txt"
@@ -137,21 +149,27 @@ rule parse_solution:
 
 
 rule parse_miqp_solution:
+    """Decode a Gurobi MIQP arc-flow solution into haplotype traversal paths."""
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
-        "{truth_contig}/gurobi/gurobi_miqp_solution.{time_limit}.txt"
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/gurobi/gurobi_miqp_parsed.{time_limit}.txt"
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/gurobi/parse_miqp.{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi/parse_miqp.{time_limit}.err"
+        stdout="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.log",
+        stder="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.err"
     script:
         "../scripts/parse_miqp_solution.py"
 
 
 rule paths_to_seqs:
+    """
+    Reconstruct FASTA sequences for both haplotypes from solved traversal paths.
+    Output is two FASTA files (one per haplotype); 'end' steps split a path into
+    separate contigs to support multi-contig assemblies.
+    """
     input:
         "{truth_contig}/minigraph_cov/sorted.gfa",
         "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",

@@ -4,14 +4,17 @@ import argparse
 
 
 def solve_miqp(miqp_path: str, time_limit: int, output_path: str) -> None:
-    """Solve a QUBO minimization problem using Gurobi and write the solution.
+    """Solve a MIQP minimization problem from an LP file using Gurobi.
 
-    The objective value reported is the raw Gurobi objective (before offset
-    correction). Stops early when the best objective reaches -offset, which
-    corresponds to the globally optimal QUBO energy of zero.
+    The objective is the coverage error (sum of squared visit-count deviations
+    from expected copy numbers). Stops early when the best objective reaches 0,
+    meaning all node visit counts exactly match their expected copy numbers.
+
+    Variables are written in sorted order: x[walk, transition, edge] first, then
+    visit_counts[node], so that parse_miqp_solution.py can reconstruct paths.
 
     Writes two lines to output_path: the objective value, then the
-    space-separated binary solution vector.
+    space-separated rounded integer solution vector.
     """
     with gp.Env() as env:
         with gp.read(miqp_path, env=env) as model:
@@ -25,7 +28,15 @@ def solve_miqp(miqp_path: str, time_limit: int, output_path: str) -> None:
 
             with open(output_path, 'w') as f:
                 f.write(f'{model.ObjVal}\n')
-                f.write(' '.join([str(int(v.X)) for v in model.getVars()]))
+                def _var_sort_key(v):
+                    name = v.VarName
+                    if name.startswith('x['):
+                        return (0,) + tuple(int(i) for i in name[2:-1].split(','))
+                    if name.startswith('visits['):
+                        return (1, int(name[7:-1]))
+                    return (2,)
+                vars_sorted = sorted(model.getVars(), key=_var_sort_key)
+                f.write(' '.join([str(int(round(v.X))) for v in vars_sorted]))
 
 
 def load_and_solve(miqp_path: str, output_path: str, time_limit: int) -> None:

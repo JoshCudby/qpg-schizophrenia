@@ -1,4 +1,8 @@
 rule consensus:
+    """
+    Map shredded truth reads back to a candidate sequence and generate a consensus.
+    Produces a BAM for inspection and a FASTA consensus alongside the raw seq output.
+    """
     input:
         seq="{truth_contig}/{solver}/{solver}_seq.{time_limit}.{number}.fa",
         fa="{truth_contig}/shred/truth.shred.fa"
@@ -20,6 +24,7 @@ def bwa_index_truth_input(wildcards):
 
 
 rule bwa_index_truth:
+    """Copy a truth contig FASTA to the bwa_index directory and run bwa index."""
     input:
         bwa_index_truth_input
     output:
@@ -35,6 +40,7 @@ rule bwa_index_truth:
 
 
 rule bwa_index_candidate:
+    """Copy a candidate sequence FASTA to the bwa_index directory and run bwa index."""
     input:
         "{truth_contig}/{solver}/{solver}_{type}.{time_limit}.{number}.fa",
     output:
@@ -180,6 +186,10 @@ rule classify_c4:
 
 
 rule summarize_evaluations:
+    """
+    Aggregate per-haplotype alignment stats and C4 classification across all
+    time limits into a single summary report file for one solver/type pair.
+    """
     input:
         evals=lambda wildcards: expand(
             "{truth_contig}/evaluate/{solver}_eval_{type}.{time_limit}.{number}.{truth_contig}.{truth_number}.txt",

@@ -1,6 +1,19 @@
-# For cluster runs
-# LARGE_MEM = 8192
-# LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
+"""
+Snakemake workflow for diploid C4 gene reconstruction from pangenome graphs.
+
+For each truth_contig (held-out haplotype set), the pipeline:
+  1. Builds a pangenome graph from the remaining haplotypes (build_pangenome.smk).
+  2. Simulates short reads from the truth contigs and maps them to the graph
+     to obtain per-node/edge coverage (build_pangenome.smk).
+  3. Solves a diploid path-finding problem via QUBO (MQLib/Gurobi) and MIQP
+     (Gurobi), reconstructing two haplotype sequences (qubo.smk).
+  4. Evaluates reconstructed sequences against truth by bidirectional alignment
+     and C4 isotype classification (evaluation.smk).
+
+Final outputs: {truth_contig}/evaluate/summary.{solver}_{type}.txt
+               {truth_contig}/evaluate/classification.{solver}.txt
+"""
+
 
 report: "report/workflow.rst"
 
@@ -10,15 +23,15 @@ wildcard_constraints:
 rule all:
     input:
         expand(
-            "{truth_contig}/evaluate/summary.{solver}_{type}.txt", 
-            truth_contig=config["truth_contigs"], 
-            solver=["mqlib", "gurobi"], 
+            "{truth_contig}/evaluate/summary.{solver}_{type}.txt",
+            truth_contig=config["truth_contigs"],
+            solver=["mqlib", "gurobi", "gurobi_miqp"],
             type=["seq","cons"]
         ),
         expand(
-            "{truth_contig}/evaluate/classification.{solver}.txt", 
-            truth_contig=config["truth_contigs"], 
-            solver=["mqlib", "gurobi"], 
+            "{truth_contig}/evaluate/classification.{solver}.txt",
+            truth_contig=config["truth_contigs"],
+            solver=["mqlib", "gurobi", "gurobi_miqp"],
         ),
 
 include: "rules/build_pangenome.smk"

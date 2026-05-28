@@ -14,7 +14,31 @@ def miqp_arc_from_graph(
     graph: nx.DiGraph,
     diagnostic_nodes: list[str],
     reentry_penalty: float = 1.0,
-):
+) -> tuple:
+    """Build a Gurobi MIQP model for diploid path-finding using an arc-flow formulation.
+
+    Unlike the QUBO formulation (which assigns one node per time step), this
+    model assigns one arc (edge) per time step per walk. Flow conservation at
+    interior steps ensures each walk traces a valid graph path. Visit counts
+    are computed from departing arcs (first T-1 steps) and arriving arcs (last
+    step), then the objective minimises the squared difference between visit
+    counts and expected copy numbers.
+
+    Variables:
+        x[walk, transition, edge]: binary, one per (walk × step × edge).
+        visit_counts[node]: integer, total times each node is visited across
+            both walks — the quantity compared against copy-number targets.
+
+    Reentry penalty: transitions from the virtual END node back into the graph
+    are penalised to discourage fragmented multi-contig paths unless necessary.
+    Diagnostic nodes are upweighted 5× in the objective.
+
+    Returns:
+        model: configured gp.Model ready to be written or solved.
+        offset: constant term in the coverage objective (sum of w_i^2 * scale_i).
+        T: number of time steps per walk.
+        V: number of graph nodes (excluding the virtual END node).
+    """
     nodes = list(graph.nodes)
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)

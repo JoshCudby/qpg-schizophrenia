@@ -22,6 +22,10 @@ rule extract_herv_reference:
 
 
 checkpoint extract_contigs:
+    """
+    Parse the C4 GFA and write one FASTA file per path into contigs/.
+    Checkpoint so downstream rules can glob the per-sample files after this runs.
+    """
     input:
         config["chr6_c4_gfa"]
     output:
@@ -52,6 +56,7 @@ def aggregate_truth_input(wildcards):
 
 
 rule aggregate_non_truth:
+    """Concatenate all non-truth haplotype FASTA files for pangenome construction."""
     input:
         aggregate_non_truth_input
     output:
@@ -63,6 +68,7 @@ rule aggregate_non_truth:
 
 
 rule aggregate_truth:
+    """Concatenate the held-out truth haplotype FASTA files for read simulation."""
     input:
         aggregate_truth_input
     output:
@@ -74,6 +80,7 @@ rule aggregate_truth:
 
 
 rule alfapang:
+    """Build the initial pangenome graph from non-truth contigs using AlfaPang (k=95)."""
     input:
         "{truth_contig}/aggregate/non_truth.fa"
     output:
@@ -90,6 +97,16 @@ rule alfapang:
 
 
 rule simplify_alfapang:
+    """
+    Smooth and simplify the raw AlfaPang graph.
+
+    Steps:
+      1. smoothxg: smooth the graph.
+      2. vg simplify: collapse low-complexity regions.
+      3. graft_c4b_bubble.py: restore the C4B isotypic bubble (LSPVIH) that
+         vg simplify collapses at the C4A/C4B boundary.
+      4. odgi unchop: merge linear chain nodes.
+    """
     input:
         gfa="{truth_contig}/alfapang/alfapang.gfa",
         non_truth_contigs=aggregate_non_truth_input
@@ -122,6 +139,12 @@ rule simplify_alfapang:
 
 
 rule verify_c4_diagnostics:
+    """
+    Scan the final graph for C4A (PCPVLD) and C4B (LSPVIH/HLLR) AA motifs,
+    including across node boundaries. Writes the containing node IDs for use
+    as protected/upweighted nodes in the optimizer. Exits non-zero if any
+    tier-1 motif is absent.
+    """
     input:
         "{truth_contig}/alfapang/alfapang.final.gfa"
     output:
@@ -143,6 +166,7 @@ rule verify_c4_diagnostics:
 
 
 rule align_herv:
+    """Align the HERV-K(C4) reference body sequence to the pangenome graph with minigraph."""
     input:
         gfa="{truth_contig}/alfapang/alfapang.final.gfa",
         herv="resources/herv_k_c4.fa"
@@ -157,6 +181,11 @@ rule align_herv:
 
 
 rule verify_herv_insertion:
+    """
+    Filter the HERV minigraph alignment by identity (≥75%). Writes the passing
+    graph node IDs for use as upweighted nodes in the optimizer. Exits non-zero
+    if no alignment passes.
+    """
     input:
         gaf="{truth_contig}/alfapang/alfapang.final.herv.gaf"
     output:
@@ -176,6 +205,7 @@ rule verify_herv_insertion:
 
 
 rule shred_truth:
+    """Simulate 300 bp short reads at 30× coverage from the truth contigs (no errors, seed=1)."""
     input:
         "{truth_contig}/aggregate/truth.fa"
     output:
@@ -196,6 +226,7 @@ rule shred_truth:
 
 
 rule minigraph_cov:
+    """Map shredded truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
     input:
         fa="{truth_contig}/shred/truth.shred.fa",
         gfa="{truth_contig}/alfapang/alfapang.final.gfa",
@@ -213,6 +244,7 @@ rule minigraph_cov:
 
 
 rule tag_gfa:
+    """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
     input:
         "{truth_contig}/minigraph_cov/mapped.mg"
     output:
@@ -243,6 +275,11 @@ def _parse_diagnostic_nodes(*diag_files):
 
 
 rule trim_edges:
+    """
+    Prune low-coverage edges (EC=0) and isolated nodes from the graph.
+    Diagnostic nodes (C4/HERV) are protected from removal. Also merges
+    resulting linear chains to reduce graph complexity.
+    """
     input:
         gfa="{truth_contig}/minigraph_cov/tagged.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
@@ -266,6 +303,7 @@ rule trim_edges:
 
 
 rule sort_gfa:
+    """Sort GFA lines into canonical H/S/L/P order, with S and L lines sorted by node name."""
     input:
         "{truth_contig}/minigraph_cov/trimmed.gfa"
     output:
