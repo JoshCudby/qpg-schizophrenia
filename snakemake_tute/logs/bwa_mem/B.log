@@ -1,6 +1,0 @@
-[M::bwa_idx_load_from_disk] read 0 ALT contigs
-[M::process] read 25000 sequences (2525000 bp)...
-[M::mem_process_seqs] Processed 25000 reads in 1.181 CPU sec, 0.153 real sec
-[main] Version: 0.7.19-r1273
-[main] CMD: bwa mem -R @RG\tID:B\tSM:B -t 8 data/genome.fa data/samples/B.fastq
-[main] Real time: 0.276 sec; CPU: 1.216 sec
