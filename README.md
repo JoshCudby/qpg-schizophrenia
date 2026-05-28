@@ -61,10 +61,11 @@ gunzip chr6.fa.gz
 The pipeline is designed to run either locally or on an **LSF cluster** (Sanger `qpg` queue). Solver jobs (QUBO/MIQP) use up to 32 GB RAM to avoid any memory issues. See `workflow/profiles/profile.yaml` for default resource settings.
 
 ## Installation
+On the Sanger cluster, a suitable python environment is already available at `/softwre/qpg/schizophrenia/schizophrenia_venv`.
 
 ```bash
 git clone https://github.com/JoshCudby/schizophrenia
-cd schizophrenia_pilot
+cd schizophrenia
 
 # Create the python environment
 python3 -mvenv <env-name>
@@ -72,11 +73,14 @@ source <env-name>/bin/activate
 pip install -r requirements.txt
 ```
 
+
 Other programs required by the pipeline are all installed in `/software/qpg/schizophrenia/bin`:
 - MQLib
 - Minigraph
 - AlfaPang
 - smoothxg
+If not on the Sanger cluster, install and add the binaries to $PATH.
+
 
 ## Licenses
 

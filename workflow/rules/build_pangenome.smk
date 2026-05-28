@@ -18,7 +18,7 @@ rule extract_herv_reference:
         "logs/herv_reference/extract.log"
     shell:
         "(samtools faidx {input} chr6:31985101-31991058 | "
-        "sed '1s/.*/\>HERV_K_C4/' > {output}) 2> {log}"
+        "sed '1s/.*/\\>HERV_K_C4/' > {output}) 2> {log}"
 
 
 checkpoint extract_contigs:
