@@ -113,7 +113,7 @@ To override config (e.g. to do a quick test run with only short time limits), us
 
 **LSF cluster:**
 ```bash
-snakemake --profile workflow/profiles/ --configfile config/config_odgi.yaml -c 16 -d <WORKING_DIRECTORY>
+bsub -o log.txt -e log.err -M 8000 -R "select[mem>8000] rusage[mem=8000]"  "source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d <WORKING_DIRECTORY> -p --profile ./workflow/profiles/profile.yaml"
 ```
 
 **Generate an HTML report:**

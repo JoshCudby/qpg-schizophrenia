@@ -23,10 +23,15 @@ snakemake --sdm conda --configfile ./config/config_odgi.yaml -c 16 -d $SCHIZOPHR
 ```
 
 **LSF cluster run (uses `workflow/profiles/profile.yaml`):**
+
+Best practice is to submit the Snakemake orchestration process itself as an LSF job, so it is not killed if the login session ends:
 ```bash
-snakemake --profile workflow/profiles/profile.yaml --configfile ./config/config_odgi.yaml
+bsub -o log.txt -e log.err -M 8000 -R "select[mem>8000] rusage[mem=8000]" \
+  "source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; \
+   snakemake --sdm conda --configfile ./config/config_odgi.yaml \
+   -c 16 -d <WORKING_DIRECTORY> -p --profile ./workflow/profiles/profile.yaml"
 ```
-The profile submits up to 40 jobs, 4GB RAM/CPU, on the `qpg` LSF queue. Memory-intensive solver jobs (QUBO/MIQP/Gurobi) request 32GB and override defaults via `lsf_extra`.
+The orchestration job requests 8GB RAM. It submits up to 40 worker jobs via the profile, with 4GB RAM/CPU on the `qpg` queue. Memory-intensive solver jobs (QUBO/MIQP/Gurobi) request 32GB and override defaults via `lsf_extra`.
 
 **Run a specific rule for one truth contig:**
 ```bash
