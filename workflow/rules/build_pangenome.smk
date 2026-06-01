@@ -2,6 +2,39 @@ import os
 import re
 
 
+rule download_chr6_fa:
+    """
+    Download GRCh38 chr6 FASTA from UCSC and decompress it.
+    Produces the reference required by extract_herv_reference.
+    """
+    output:
+        config["chr6"]
+    log:
+        "logs/download/chr6_fa.log"
+    shell:
+        """
+        mkdir -p $(dirname {output})
+        wget -q -O {output}.gz https://hgdownload.soe.ucsc.edu/goldenPath/hg38/chromosomes/chr6.fa.gz 2> {log}
+        gunzip {output}.gz 2>> {log}
+        """
+
+
+rule download_chr6_c4_gfa:
+    """
+    Download the C4 pangenome graph GFA from the odgi test data repository.
+    Produces the graph required by extract_contigs.
+    """
+    output:
+        config["chr6_c4_gfa"]
+    log:
+        "logs/download/chr6_c4_gfa.log"
+    shell:
+        """
+        mkdir -p $(dirname {output})
+        wget -q -O {output} https://raw.githubusercontent.com/pangenome/odgi/master/test/chr6.C4.gfa 2> {log}
+        """
+
+
 rule extract_herv_reference:
     """
     Extract the HERV-K(C4) body sequence from GRCh38 chr6 (C4AL insertion,

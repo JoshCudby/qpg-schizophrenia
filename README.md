@@ -40,20 +40,14 @@ Python dependencies (managed via Conda) are listed in `workflow/envs/environment
 
 ### Data
 
-The following reference files are expected on shared cluster storage (`/lustre/scratch127/qpg/schizophrenia`):
+The pipeline downloads its reference data automatically on first run:
 
-| Config key | Description |
-|------------|-------------|
-| `chr6` | GRCh38 chromosome 6 FASTA (for HERV reference extraction) |
-| `chr6_c4_gfa` | C4-region pangenome GFA containing all input haplotype paths |
+| Config key | Description | Source |
+|------------|-------------|--------|
+| `chr6` | GRCh38 chromosome 6 FASTA (for HERV reference extraction) | UCSC hg38 |
+| `chr6_c4_gfa` | C4-region pangenome GFA containing all input haplotype paths | odgi test data |
 
-`/lustre/scratch127/qpg/schizophrenia/data/C4_odgi/chr6.C4.gfa` was downloaded from the `odgi` package's `test` directory.
-
-`/lustre/scratch127/qpg/schizophrenia/data/GRCh38/chr6.fa` can be downloaded using
-```
-wget https://hgdownload.soe.ucsc.edu/goldenPath/hg38/chromosomes/chr6.fa.gz
-gunzip chr6.fa.gz
-```
+Output paths for these files are set in `config/config_odgi.yaml`.
 
 
 ### Compute
