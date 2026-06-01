@@ -237,6 +237,38 @@ rule verify_herv_insertion:
         "../scripts/verify_herv_insertion.py"
 
 
+rule download_read_data:
+    """Stream the C4 locus from a remote CRAM file and write paired FASTQ files."""
+    output:
+        r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
+        r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
+    params:
+        cram_url=lambda wildcards: config["cram_urls"][wildcards.truth_contig],
+        region=config["c4_region"],
+        ref=config["chr6"],
+    conda:
+        "../envs/environment.yaml"
+    threads: 4
+    log:
+        "logs/{truth_contig}/reads/download_read_data.log"
+    # TODO: using a fixed reference possibly means that reads are being homogenised to the reference.
+    # Discuss with jkb the best way to handle this.
+    shell:
+        """
+        REF=$(realpath "{params.ref}")
+        R1="$PWD/{output.r1}"
+        R2="$PWD/{output.r2}"
+        LOG="$PWD/{log}"
+        cd {wildcards.truth_contig}/reads
+        samtools view -b -T "$REF" "{params.cram_url}" {params.region} 2>> "$LOG" \
+          | samtools sort -n -@ {threads} 2>> "$LOG" \
+          | samtools fastq \
+              -1 "$R1" \
+              -2 "$R2" \
+              -0 /dev/null -s /dev/null 2>> "$LOG"
+        """
+
+
 rule shred_truth:
     """Simulate 300 bp short reads at 30× coverage from the truth contigs (no errors, seed=1)."""
     input:
