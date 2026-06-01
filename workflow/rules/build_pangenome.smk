@@ -8,7 +8,7 @@ rule download_chr6_fa:
     Produces the reference required by extract_herv_reference.
     """
     output:
-        config["chr6"]
+        "resources/chr6.fa"
     log:
         "logs/download/chr6_fa.log"
     shell:
@@ -25,7 +25,7 @@ rule download_chr6_c4_gfa:
     Produces the graph required by extract_contigs.
     """
     output:
-        config["chr6_c4_gfa"]
+        "resources/chr6.C4.gfa"
     log:
         "logs/download/chr6_c4_gfa.log"
     shell:
@@ -42,7 +42,7 @@ rule extract_herv_reference:
     reference covers both.
     """
     input:
-        config["chr6"]
+        "resources/chr6.fa"
     output:
         "resources/herv_k_c4.fa"
     conda:
@@ -60,7 +60,7 @@ checkpoint extract_contigs:
     Checkpoint so downstream rules can glob the per-sample files after this runs.
     """
     input:
-        config["chr6_c4_gfa"]
+        "resources/chr6.C4.gfa"
     output:
         directory("contigs/")
     conda:
