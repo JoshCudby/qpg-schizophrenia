@@ -11,22 +11,7 @@ reference_short_name:
 truth_contigs:
   ["HG00673","HG00733", "HG03453"]
 
-real_reads_dir:
-  /lustre/scratch127/qpg/schizophrenia/data/reads
-
-c4_region:
-  chr6:31972046-32055647
-
-# Obtain URLs from
-# https://www.internationalgenome.org/data-portal/data-collection/1000genomes_30x
-# Or, specifically,
-# https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/1000G_698_related_high_coverage.sequence.index
-cram_urls:
-  HG00673: ftp://ftp.sra.ebi.ac.uk/vol1/run/ERR398/ERR3988814/HG00673.final.cram
-  HG00733: ftp://ftp.sra.ebi.ac.uk/vol1/run/ERR398/ERR3988823/HG00733.final.cram
-  HG03453: ftp://ftp.sra.ebi.ac.uk/vol1/run/ERR398/ERR3989166/HG03453.final.cram
-
-haplotype_coverage:
+coverage:
   30
 time_limits:
   [10, 60, 300, 3600]

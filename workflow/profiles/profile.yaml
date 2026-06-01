@@ -3,7 +3,7 @@ jobs: 40
 default-resources:
   walltime: 600
   mem_mb_per_cpu: 4096
-  lsf_queue: "normal"
+  lsf_queue: "qpg"
   lsf_project: "default"
   lsf_extra: "-G qpg -R 'select[mem>4096] rusage[mem=4096]' -M 4096 -o /lustre/scratch127/qpg/schizophrenia/logs/%J.out -e /lustre/scratch127/qpg/schizophrenia/logs/%J.err"
 software-deployment-method: "conda"

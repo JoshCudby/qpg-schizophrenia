@@ -61,7 +61,7 @@ gunzip chr6.fa.gz
 The pipeline is designed to run either locally or on an **LSF cluster** (Sanger `qpg` queue). Solver jobs (QUBO/MIQP) use up to 32 GB RAM to avoid any memory issues. See `workflow/profiles/profile.yaml` for default resource settings.
 
 ## Installation
-On the Sanger cluster, a suitable python environment is already available at `/software/qpg/schizophrenia/schizophrenia_venv`.
+On the Sanger cluster, a suitable python environment is already available at `/softwre/qpg/schizophrenia/schizophrenia_venv`.
 
 ```bash
 git clone https://github.com/JoshCudby/schizophrenia
@@ -77,7 +77,6 @@ pip install -r requirements.txt
 The following tools must be installed manually and added to `$PATH`:
 - **MQLib** [install here](https://github.com/mqlib/mqlib)
 - **AlfaPang** [install here](https://github.com/AdamCicherski/AlfaPang)
-
 On the Sanger cluster these are available at `/software/qpg/schizophrenia/bin`.
 
 
@@ -114,7 +113,7 @@ To override config (e.g. to do a quick test run with only short time limits), us
 
 **LSF cluster:**
 ```bash
-bsub -o log.txt -e log.err -M 8000 -R "select[mem>8000] rusage[mem=8000]"  "source /software/qpg/schizophrenia/schizophrenia_venv/bin/activate; snakemake --sdm conda  --configfile ./config/config_odgi.yaml -c 16 -d <WORKING_DIRECTORY> -p --profile ./workflow/profiles/profile.yaml"
+snakemake --profile workflow/profiles/ --configfile config/config_odgi.yaml -c 16 -d <WORKING_DIRECTORY>
 ```
 
 **Generate an HTML report:**

@@ -34,7 +34,7 @@ rule build_miqp:
         stdout="logs/{truth_contig}/miqp/build_miqp_arc.log",
         stderr="logs/{truth_contig}/miqp/build_miqp_arc.err",
     params:
-        coverage=config["haplotype_coverage"],
+        coverage=config["coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
             input.c4_diag, input.herv_diag
         ),
@@ -57,7 +57,7 @@ rule build_qubo_matrix:
         stdout="logs/{truth_contig}/qubo_matrix/qubo_matrix.log",
         stder="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
     params:
-        coverage=config["haplotype_coverage"],
+        coverage=config["coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
             input.c4_diag, input.herv_diag
         ),
