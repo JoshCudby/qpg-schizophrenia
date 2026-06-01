@@ -1,5 +1,25 @@
+import glob
 import os
 import re
+
+
+def get_reads_input(wildcards):
+    """Return reads for mapping, in priority order:
+    1. Pipeline-downloaded reads (from download_read_data rule) if a cram_url is configured.
+    2. Manually placed *.fastq.gz files in real_reads_dir/{truth_contig}/.
+    3. Simulated shredded reads as fallback.
+    """
+    if wildcards.truth_contig in config.get("cram_urls", {}):
+        return [
+            f"{wildcards.truth_contig}/reads/{wildcards.truth_contig}_c4_R1.fastq.gz",
+            f"{wildcards.truth_contig}/reads/{wildcards.truth_contig}_c4_R2.fastq.gz",
+        ]
+    reads_dir = os.path.join(config["real_reads_dir"], wildcards.truth_contig)
+    if os.path.isdir(reads_dir):
+        fastqs = sorted(glob.glob(os.path.join(reads_dir, "*.fastq.gz")))
+        if fastqs:
+            return fastqs
+    return f"{wildcards.truth_contig}/shred/truth.shred.fa"
 
 
 rule extract_herv_reference:
@@ -204,6 +224,34 @@ rule verify_herv_insertion:
         "../scripts/verify_herv_insertion.py"
 
 
+rule download_read_data:
+    """Stream the C4 locus from a remote CRAM file and write paired FASTQ files."""
+    output:
+        r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
+        r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
+        crai="{truth_contig}/reads/{truth_contig}.final.cram.crai",
+    params:
+        cram_url=lambda wildcards: config["cram_urls"][wildcards.truth_contig],
+        crai_url=lambda wildcards: config["cram_urls"][wildcards.truth_contig] + ".crai",
+        region=config["c4_region"],
+        ref=config["chr6"],
+    conda:
+        "../envs/environment.yaml"
+    threads: 4
+    log:
+        "logs/{truth_contig}/reads/download_read_data.log"
+    shell:
+        """
+        curl -s -o {output.crai} "{params.crai_url}" 2>> {log}
+        samtools view -b -T {params.ref} -X {output.crai} "{params.cram_url}" {params.region} 2>> {log} \
+          | samtools sort -n -@ {threads} 2>> {log} \
+          | samtools fastq \
+              -1 {output.r1} \
+              -2 {output.r2} \
+              -0 /dev/null -s /dev/null 2>> {log}
+        """
+
+
 rule shred_truth:
     """Simulate 300 bp short reads at 30× coverage from the truth contigs (no errors, seed=1)."""
     input:
@@ -219,16 +267,16 @@ rule shred_truth:
         seed=1,
         length=300,
         err=0,
-        depth=config["coverage"],
+        depth=config["haplotype_coverage"],
         kmer=14
     script:
         "../scripts/shred.py" 
 
 
 rule minigraph_cov:
-    """Map shredded truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
+    """Map truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
     input:
-        fa="{truth_contig}/shred/truth.shred.fa",
+        fa=get_reads_input,
         gfa="{truth_contig}/alfapang/alfapang.final.gfa",
         qc="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv="{truth_contig}/alfapang/herv_diagnostics.txt"
