@@ -245,7 +245,7 @@ rule download_read_data:
     params:
         cram_url=lambda wildcards: config["cram_urls"][wildcards.truth_contig],
         region=config["c4_region"],
-        ref=config["chr6"],
+        ref="resources/chr6.fa",
     conda:
         "../envs/environment.yaml"
     threads: 4
@@ -284,7 +284,7 @@ rule shred_truth:
         seed=1,
         length=300,
         err=0,
-        depth=config["coverage"],
+        depth=config["haplotype_coverage"],
         kmer=14
     script:
         "../scripts/shred.py" 

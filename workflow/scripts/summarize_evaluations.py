@@ -21,7 +21,9 @@ try:
     truth_contig   = snakemake.wildcards.truth_contig     # type: ignore[name-defined]
     solver         = snakemake.wildcards.solver           # type: ignore[name-defined]
     seq_type       = snakemake.wildcards.type             # type: ignore[name-defined]
-    time_limits    = sorted(snakemake.params.time_limits, key=float)  # type: ignore[name-defined]
+    time_limits    = sorted(snakemake.params.time_limits, key=float) \
+        if type(snakemake.params.time_limits) is list \
+            else [snakemake.params.time_limits]  # type: ignore[name-defined]
 except NameError:
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
