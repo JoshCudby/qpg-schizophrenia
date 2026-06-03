@@ -27,7 +27,7 @@ rule build_miqp:
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        lp="{truth_contig}/miqp/miqp_model.lp",
+        lp=protected("{truth_contig}/miqp/miqp_model.lp"),
     conda:
         "../envs/environment.yaml"
     log:
@@ -49,8 +49,8 @@ rule build_qubo_matrix:
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        pickle="{truth_contig}/qubo_matrix/qubo_data.pkl",
-        mqlib="{truth_contig}/qubo_matrix/mqlib_input.txt"
+        pickle=protected("{truth_contig}/qubo_matrix/qubo_data.pkl"),
+        mqlib=protected("{truth_contig}/qubo_matrix/mqlib_input.txt")
     conda:
         "../envs/environment.yaml"
     log:
@@ -72,8 +72,8 @@ rule build_qubo_components:
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        npz="{truth_contig}/qubo_matrix/qubo_components.npz",
-        json="{truth_contig}/qubo_matrix/qubo_components.json",
+        npz=protected("{truth_contig}/qubo_matrix/qubo_components.npz"),
+        json=protected("{truth_contig}/qubo_matrix/qubo_components.json"),
     conda:
         "../envs/environment.yaml"
     log:
@@ -178,7 +178,7 @@ rule parse_solution_file:
     """
     input:
         solutions="resources/best_states_{solver}.npz",
-        qubo_data=expand("resources/qubo_data/{truth_contig}/components.json", truth_contig=config["truth_contigs"])
+        qubo_data=expand("{truth_contig}/qubo_matrix/qubo_components.json", truth_contig=config["truth_contigs"])
     output:
         expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"])
     conda:

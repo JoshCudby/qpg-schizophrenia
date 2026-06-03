@@ -386,7 +386,7 @@ rule sort_gfa:
     input:
         "{truth_contig}/minigraph_cov/trimmed.gfa"
     output:
-        "{truth_contig}/minigraph_cov/sorted.gfa"
+        protected("{truth_contig}/minigraph_cov/sorted.gfa")
     conda:
         "../envs/environment.yaml"
     log:
