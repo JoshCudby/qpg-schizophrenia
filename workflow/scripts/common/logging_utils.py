@@ -41,4 +41,10 @@ def setup_logging(stdout_path=None, stderr_path=None):
     warn_h.setFormatter(fmt)
     root.addHandler(warn_h)
 
+    # gurobipy 13.x emits every console line through a Python "gurobipy" logger
+    # AND writes the same text directly to sys.stdout (LogToConsole=1), causing
+    # each line to appear twice. Suppress propagation so only the native stdout
+    # output reaches the log file.
+    logging.getLogger("gurobipy").propagate = False
+
     return logging.getLogger("pipeline")

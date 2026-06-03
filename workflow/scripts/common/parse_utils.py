@@ -10,8 +10,12 @@ def _row_to_paths(row: np.ndarray, T: int, V: int,
                    graph) -> list[list[tuple[int, str]]]:
     """Convert a single flat binary solution vector into two haplotype paths."""
     nodes = list(graph.nodes)
-    for idx in [t * (V + 1) * 2 + V * 2 + 1 for t in range(T)]:
-        row = np.insert(row, idx, 0)
+    # Re-insert zeros at positions pruned by build_diploid_qubo_matrix (virtual end-node, minus
+    # orientation). np.insert with a sequence treats all indices as positions in the original
+    # array, so this is equivalent to np.delete's bulk removal and order-independent.
+    dead = [X * T * (V+1) * 2 + t * (V+1) * 2 + V * 2 + 1
+            for X in range(2) for t in range(T)]
+    row = np.insert(row, dead, 0)
     sample_array = row.reshape((2, T, V+1, 2))
     paths = []
     for haplotype_array in [sample_array[0], sample_array[1]]:

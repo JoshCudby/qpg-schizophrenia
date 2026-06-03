@@ -2,7 +2,6 @@ import logging
 import gurobipy as gp
 from gurobipy import GRB
 import numpy as np
-import sys
 import pickle
 import argparse
 

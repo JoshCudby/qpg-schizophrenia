@@ -2,7 +2,6 @@ import logging
 import numpy as np
 from itertools import product
 import pickle
-import sys
 import argparse
 import networkx as nx
 
