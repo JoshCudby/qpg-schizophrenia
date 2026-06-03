@@ -1,8 +1,12 @@
+import logging
 import numpy as np
 import pickle
-import sys
-import re
 import argparse
+
+from common.parse_utils import log_graph_breaks, log_paths, log_visits
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def build_edge_list(graph):
@@ -59,46 +63,6 @@ def miqp_solution_to_paths(solution: np.ndarray, T: int, V: int,
     return paths
 
 
-def log_graph_breaks(paths: list[list[tuple[int, str]]], graph) -> None:
-    """Print any consecutive path steps that do not follow a valid graph edge."""
-    for idx, path in enumerate(paths):
-        for i in range(len(path) - 1):
-            if path[i+1][1] != 'end' and (path[i][1], path[i+1][1]) not in graph.edges:
-                print(f'Graph step {(path[i][1], path[i+1][1])} in path {idx} at step {i} not in graph edges')
-
-
-def log_paths(paths: list[list[tuple[int, str]]]) -> None:
-    """Print both haplotype paths side-by-side with aligned time and node columns."""
-    col_w = max(len(node) for path in paths for _, node in path) + 8
-    header = f"{'Path 0':<{col_w}}  Path 1"
-    print(header)
-    print('-' * len(header))
-    for (t0, n0), (t1, n1) in zip(paths[0], paths[1]):
-        left = f't={t0:>3}  {n0}'
-        print(f'{left:<{col_w}}  t={t1:>3}  {n1}')
-
-
-def log_visits(paths: list[list[tuple[int, str]]], graph) -> None:
-    """Print expected vs actual node visit counts across both haplotype paths."""
-    visit_counts = {node: 0 for node in graph.nodes}
-    visit_counts['end'] = 0
-    for path in paths:
-        for _, node in path:
-            visit_counts[node] += 1
-
-    base_node_names = set(
-        re.match(r'([a-zA-Z0-9]+)_[+-]', node).group(1) for node in graph.nodes
-    )
-    combined_visit_counts = {
-        node: visit_counts[node + '_+'] + visit_counts[node + '_-']
-        for node in base_node_names
-    }
-    print('Node &\tExpected &\tActual\\\\')
-    for node in sorted(base_node_names):
-        print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_visit_counts[node]}\\\\')
-    print(f'end &\t0 &\t {visit_counts["end"]}')
-
-
 def run(qubo_pkl: str, solution_file: str, output_path: str) -> None:
     """Parse a MIQP solver output and write the resulting haplotype paths."""
     with open(qubo_pkl, 'rb') as f:
@@ -115,14 +79,14 @@ def run(qubo_pkl: str, solution_file: str, output_path: str) -> None:
 
     paths = miqp_solution_to_paths(solution, T, V, graph)
 
-    print(f'MIQP objective (coverage error): {obj_val}')
+    log.info("MIQP objective (coverage error): %s", obj_val)
 
     with open(output_path, 'w') as f:
         for path in paths:
             for step in path:
                 f.write(str(step) + ', ')
             f.write('\n')
-            print(path)
+            log.info("Path: %s", path)
 
     log_paths(paths)
     log_graph_breaks(paths, graph)
@@ -131,6 +95,7 @@ def run(qubo_pkl: str, solution_file: str, output_path: str) -> None:
 
 def main():
     """Parse a MIQP arc-flow solver output and write haplotype traversal paths."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Parse MIQP arc-flow solution into haplotype path representations."
     )
@@ -142,12 +107,14 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log.stdout, "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log.stder,  "w")   # type: ignore[name-defined]
-    run(                                            # type: ignore[name-defined]
-        qubo_pkl=snakemake.input[0],               # type: ignore[name-defined]
-        solution_file=snakemake.input[1],          # type: ignore[name-defined]
-        output_path=snakemake.output[0],           # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    run(                                                         # type: ignore[name-defined]
+        qubo_pkl=snakemake.input[0],                            # type: ignore[name-defined]
+        solution_file=snakemake.input[1],                       # type: ignore[name-defined]
+        output_path=snakemake.output[0],                        # type: ignore[name-defined]
     )
 except NameError:
     main()

@@ -1,5 +1,9 @@
+import logging
+
 import gfapy
 import networkx as nx
+
+log = logging.getLogger(__name__)
 
 
 def estimate_copy_numbers(gfa: gfapy.Gfa, coverage: float) -> list[int]:
@@ -19,7 +23,7 @@ def oriented_graph_with_copy_numbers(filename: str, coverage: float) -> nx.DiGra
     """
     gfa = gfapy.Gfa.from_file(filename, vlevel=0)
     copy_numbers = estimate_copy_numbers(gfa, coverage)
-    print([(gfa.segments[idx].name, copy_numbers[idx]) for idx in range(len(gfa.segments))])
+    log.info("Copy numbers: %s", [(gfa.segments[idx].name, copy_numbers[idx]) for idx in range(len(gfa.segments))])
 
     graph = nx.DiGraph()
     for index, segment_line in enumerate(gfa.segments):

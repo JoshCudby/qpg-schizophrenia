@@ -10,16 +10,22 @@ Tier-2 (fallback) motifs are logged but not written to the output file.
 Exits with code 1 if any tier-1 motif is absent.
 """
 
+import logging
 import sys
 from collections import defaultdict
 from Bio.Seq import Seq
 
+from common.logging_utils import setup_logging
+
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    gfa_path = snakemake.input[0]              # type: ignore[name-defined]
-    out_path  = snakemake.output[0]            # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    gfa_path = snakemake.input[0]                               # type: ignore[name-defined]
+    out_path  = snakemake.output[0]                             # type: ignore[name-defined]
 except NameError:
+    setup_logging()
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("gfa", help="path-free GFA (alfapang.final.gfa)")
@@ -27,6 +33,8 @@ except NameError:
     _args    = p.parse_args()
     gfa_path = _args.gfa
     out_path  = _args.out
+
+log = logging.getLogger("pipeline")
 
 PRIMARY   = {"LSPVIH": "C4B", "PCPVLD": "C4A"}
 SECONDARY = {"HLLR": "C4B-fallback", "DDVL": "C4A-fallback"}
@@ -55,7 +63,7 @@ with open(gfa_path) as f:
             adj[(s, so)].append((d, do))
             adj[(d, reverse_orient(do))].append((s, reverse_orient(so)))
 
-print(f"Graph: {len(nodes)} nodes,  search window: {MAX_WINDOW} bp")
+log.info("Graph: %d nodes, search window: %d bp", len(nodes), MAX_WINDOW)
 
 
 def get_seq(node_id: str, orient: str) -> str:
@@ -117,10 +125,10 @@ for motif, label in PRIMARY.items():
                 if n not in seen_nodes:
                     seen_nodes.add(n)
                     unique_nodes.append(n)
-            print(f"  ok    {motif:<8} ({label}, tier-1)  nodes={node_path}")
+            log.info("  ok    %-8s (%s, tier-1)  nodes=%s", motif, label, node_path)
         line_out = f"ok\t{label}\tnodes=[{','.join(unique_nodes)}]"
     else:
-        print(f"  FAIL  {motif:<8} ({label}, tier-1)  not found in graph")
+        log.warning("  FAIL  %-8s (%s, tier-1)  not found in graph", motif, label)
         missing_primary.append(motif)
         line_out = f"fail\t{label}"
     output_lines.append(line_out)
@@ -129,15 +137,14 @@ for motif, label in SECONDARY.items():
     hits = find_in_graph(motif)
     if hits:
         for node_path in hits:
-            print(f"  ok    {motif:<8} ({label}, tier-2)  nodes={node_path}")
+            log.info("  ok    %-8s (%s, tier-2)  nodes=%s", motif, label, node_path)
     else:
-        print(f"  warn  {motif:<8} ({label}, tier-2)  not found in graph")
+        log.warning("  warn  %-8s (%s, tier-2)  not found in graph", motif, label)
 
-print()
 if missing_primary:
-    print(f"FAIL — primary motif(s) missing: {missing_primary}")
+    log.warning("FAIL — primary motif(s) missing: %s", missing_primary)
 else:
-    print("PASS — all primary C4 diagnostic motifs present.")
+    log.info("PASS — all primary C4 diagnostic motifs present.")
 
 with open(out_path, "w") as fh:
     for line in output_lines:

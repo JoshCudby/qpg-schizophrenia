@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import sys
 from itertools import product
 
@@ -7,6 +8,9 @@ import numpy as np
 import networkx as nx
 
 from common.graph_utils import oriented_graph_with_copy_numbers
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def build_qubo_components(
@@ -153,13 +157,13 @@ def build_qubo_components(
 
 def run(gfa_path: str, output_npz: str, output_json: str,
         coverage: float, diagnostic_nodes: list[str]) -> None:
-    print("Building graph")
+    log.info("Building graph")
     graph = oriented_graph_with_copy_numbers(gfa_path, coverage)
-    print("Building QUBO components")
+    log.info("Building QUBO components")
     Q_time, Q_graph, Q_weight, A_time, b_time, A_graph, b_graph, offsets, T, V = build_qubo_components(graph, diagnostic_nodes)
-    print(f"T: {T}, V: {V}")
-    print(f"Offsets: {offsets}")
-    print(f"Q shape: {Q_time.shape}, A_time shape: {A_time.shape}, A_graph shape: {A_graph.shape}")
+    log.info("T: %d, V: %d", T, V)
+    log.info("Offsets: %s", offsets)
+    log.info("Q shape: %s, A_time shape: %s, A_graph shape: %s", Q_time.shape, A_time.shape, A_graph.shape)
 
     np.savez_compressed(
         output_npz,
@@ -167,15 +171,16 @@ def run(gfa_path: str, output_npz: str, output_json: str,
         A_time=A_time, b_time=b_time,
         A_graph=A_graph, b_graph=b_graph,
     )
-    print(f"Arrays saved to {output_npz}")
+    log.info("Arrays saved to %s", output_npz)
 
     with open(output_json, "w") as fh:
         json.dump({"T": T, "V": V, "offsets": offsets,
                    "graph": nx.node_link_data(graph)}, fh)
-    print(f"Metadata saved to {output_json}")
+    log.info("Metadata saved to %s", output_json)
 
 
 def main() -> None:
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Build unscaled QUBO component matrices for diploid path-finding."
     )
@@ -191,8 +196,10 @@ def main() -> None:
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")                          # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")                          # type: ignore[name-defined]
+    setup_logging(                                                     # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                             # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                             # type: ignore[name-defined]
+    )
     run(                                                               # type: ignore[name-defined]
         snakemake.input[0],                                            # type: ignore[name-defined]
         snakemake.output[0],                                           # type: ignore[name-defined]

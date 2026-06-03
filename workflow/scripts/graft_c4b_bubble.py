@@ -20,17 +20,23 @@ Idempotent: if LSPVIH is already present in simplify.gfa the file is copied
 unchanged.
 """
 
+import logging
 import sys
 from collections import defaultdict
 from Bio.Seq import Seq
 
+from common.logging_utils import setup_logging
+
 try:
-    smooth_path   = snakemake.input.smooth    # type: ignore[name-defined]
-    simplify_path = snakemake.input.simplify  # type: ignore[name-defined]
-    out_path      = snakemake.output[0]       # type: ignore[name-defined]
-    sys.stdout    = open(snakemake.log[0], "w")  # type: ignore[name-defined]
-    sys.stderr    = open(snakemake.log[1], "w")  # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    smooth_path   = snakemake.input.smooth                     # type: ignore[name-defined]
+    simplify_path = snakemake.input.simplify                   # type: ignore[name-defined]
+    out_path      = snakemake.output[0]                        # type: ignore[name-defined]
 except NameError:
+    setup_logging()
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("smooth",   help="alfapang.smooth.gfa")
@@ -40,6 +46,8 @@ except NameError:
     smooth_path   = a.smooth
     simplify_path = a.simplify
     out_path      = a.output
+
+log = logging.getLogger("pipeline")
 
 MOTIF_C4B = "LSPVIH"
 MOTIF_C4A = "PCPVLD"
@@ -113,9 +121,9 @@ def path_seq(nodes: dict, path_nodes: list) -> str:
     return ''.join(get_seq(nodes, n, o) for n, o in path_nodes)
 
 
-print(f"Loading {smooth_path}")
+log.info("Loading %s", smooth_path)
 smooth_nodes, smooth_paths, _ = load_gfa(smooth_path)
-print(f"  {len(smooth_nodes)} nodes, {len(smooth_paths)} paths")
+log.info("  %d nodes, %d paths", len(smooth_nodes), len(smooth_paths))
 
 c4b_path_name = c4a_path_name = None
 for pname, pnodes in smooth_paths.items():
@@ -128,11 +136,13 @@ for pname, pnodes in smooth_paths.items():
         break
 
 if not c4b_path_name:
-    sys.exit(f"ERROR: {MOTIF_C4B} not found in {smooth_path}")
+    log.error("ERROR: %s not found in %s", MOTIF_C4B, smooth_path)
+    sys.exit(1)
 if not c4a_path_name:
-    sys.exit(f"ERROR: {MOTIF_C4A} not found in {smooth_path}")
+    log.error("ERROR: %s not found in %s", MOTIF_C4A, smooth_path)
+    sys.exit(1)
 
-print(f"  C4B path: {c4b_path_name}  C4A path: {c4a_path_name}")
+log.info("  C4B path: %s  C4A path: %s", c4b_path_name, c4a_path_name)
 
 c4b_full_seq = path_seq(smooth_nodes, smooth_paths[c4b_path_name])
 c4a_full_seq = path_seq(smooth_nodes, smooth_paths[c4a_path_name])
@@ -141,22 +151,24 @@ c4b_motif_pos = motif_nt_pos(c4b_full_seq, MOTIF_C4B)
 c4a_motif_pos = motif_nt_pos(c4a_full_seq, MOTIF_C4A)
 
 if c4b_motif_pos < 0:
-    sys.exit(f"ERROR: {MOTIF_C4B} not found by frame-translation in C4B path {c4b_path_name}")
+    log.error("ERROR: %s not found by frame-translation in C4B path %s", MOTIF_C4B, c4b_path_name)
+    sys.exit(1)
 c4b_specific_seq = c4b_full_seq[c4b_motif_pos : c4b_motif_pos + MOTIF_NT_LEN]
 
-print(f"\nC4B-specific sequence ({MOTIF_NT_LEN} nt encoding {MOTIF_C4B}): {c4b_specific_seq}")
+log.info("C4B-specific sequence (%d nt encoding %s): %s", MOTIF_NT_LEN, MOTIF_C4B, c4b_specific_seq)
 if not c4b_specific_seq:
-    sys.exit("ERROR: C4B-specific sequence is empty")
+    log.error("ERROR: C4B-specific sequence is empty")
+    sys.exit(1)
 
 
-print(f"\nLoading {simplify_path}")
+log.info("Loading %s", simplify_path)
 simplify_nodes, simplify_paths, simplify_raw = load_gfa(simplify_path)
-print(f"  {len(simplify_nodes)} nodes, {len(simplify_paths)} paths")
+log.info("  %d nodes, %d paths", len(simplify_nodes), len(simplify_paths))
 
 for seq in simplify_nodes.values():
     for s in (seq, rev_comp(seq)):
         if has_motif(s, MOTIF_C4B):
-            print(f"{MOTIF_C4B} already present — writing unchanged")
+            log.info("%s already present — writing unchanged", MOTIF_C4B)
             with open(out_path, 'w') as fh:
                 fh.write('\n'.join(simplify_raw) + '\n')
             sys.exit(0)
@@ -169,20 +181,22 @@ for pname, pnodes in simplify_paths.items():
         break
 
 if not c4a_ref_path:
-    sys.exit(f"ERROR: {MOTIF_C4A} not found in any path in {simplify_path}")
+    log.error("ERROR: %s not found in any path in %s", MOTIF_C4A, simplify_path)
+    sys.exit(1)
 
-print(f"  C4A reference path: {c4a_ref_path}")
+log.info("  C4A reference path: %s", c4a_ref_path)
 ref_path_nodes = simplify_paths[c4a_ref_path]
 ref_full_seq   = path_seq(simplify_nodes, ref_path_nodes)
 
 pcpvld_pos = motif_nt_pos(ref_full_seq, MOTIF_C4A)
 if pcpvld_pos < 0:
-    sys.exit(f"ERROR: {MOTIF_C4A} not found by frame-translation in simplify.gfa C4A path")
+    log.error("ERROR: %s not found by frame-translation in simplify.gfa C4A path", MOTIF_C4A)
+    sys.exit(1)
 
 left_bubble_end    = pcpvld_pos
 right_bubble_start = pcpvld_pos + MOTIF_NT_LEN
 
-print(f"  PCPVLD at path pos {pcpvld_pos}, bubble boundaries: [{left_bubble_end}, {right_bubble_start})")
+log.info("  PCPVLD at path pos %d, bubble boundaries: [%d, %d)", pcpvld_pos, left_bubble_end, right_bubble_start)
 
 
 def pos_to_node(nodes: dict, path_nodes: list, pos: int, require_boundary: str, label: str):
@@ -205,7 +219,7 @@ def pos_to_node(nodes: dict, path_nodes: list, pos: int, require_boundary: str, 
         nlen = len(nodes[nid])
         if cum <= pos < cum + nlen:
             offset = pos - cum
-            print(f"  WARNING: {label} lands mid-node {nid}{o} at offset {offset}/{nlen}")
+            log.warning("  %s lands mid-node %s%s at offset %d/%d", label, nid, o, offset, nlen)
             return nid, o
         cum += nlen
     return None, None
@@ -215,17 +229,18 @@ left_anchor_id,  left_anchor_orient  = pos_to_node(simplify_nodes, ref_path_node
 right_anchor_id, right_anchor_orient = pos_to_node(simplify_nodes, ref_path_nodes, right_bubble_start, 'start', 'anchor_right start')
 
 if left_anchor_id is None or right_anchor_id is None:
-    sys.exit("ERROR: could not locate anchor nodes in simplify.gfa")
+    log.error("ERROR: could not locate anchor nodes in simplify.gfa")
+    sys.exit(1)
 
-print(f"  Left  anchor node: {left_anchor_id}{left_anchor_orient}")
-print(f"  Right anchor node: {right_anchor_id}{right_anchor_orient}")
+log.info("  Left  anchor node: %s%s", left_anchor_id, left_anchor_orient)
+log.info("  Right anchor node: %s%s", right_anchor_id, right_anchor_orient)
 
 
 max_node_id = max((int(n) for n in simplify_nodes if n.isdigit()), default=0)
 c4b_node_id = str(max_node_id + 1)
 
-print(f"\nAdding C4B node {c4b_node_id} ({len(c4b_specific_seq)} bp)")
-print(f"  Edges: {left_anchor_id}{left_anchor_orient} → {c4b_node_id}+ → {right_anchor_id}{right_anchor_orient}")
+log.info("Adding C4B node %s (%d bp)", c4b_node_id, len(c4b_specific_seq))
+log.info("  Edges: %s%s → %s+ → %s%s", left_anchor_id, left_anchor_orient, c4b_node_id, right_anchor_id, right_anchor_orient)
 
 with open(out_path, 'w') as fh:
     for line in simplify_raw:
@@ -234,7 +249,7 @@ with open(out_path, 'w') as fh:
     fh.write(f'L\t{left_anchor_id}\t{left_anchor_orient}\t{c4b_node_id}\t+\t0M\n')
     fh.write(f'L\t{c4b_node_id}\t+\t{right_anchor_id}\t{right_anchor_orient}\t0M\n')
 
-print(f"Wrote {out_path}")
+log.info("Wrote %s", out_path)
 
 
 with open(out_path) as fh:
@@ -266,6 +281,6 @@ if not found:
         if found:
             break
 
-print(f"\nVerification: {MOTIF_C4B} {'FOUND — PASS' if found else 'NOT FOUND — FAIL'}")
+log.info("Verification: %s %s", MOTIF_C4B, "FOUND — PASS" if found else "NOT FOUND — FAIL")
 if not found:
     sys.exit(1)

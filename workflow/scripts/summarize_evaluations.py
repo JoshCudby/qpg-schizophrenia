@@ -8,13 +8,19 @@ Output file contains:
      before cross pairs within each block.
 """
 
+import logging
 import re
-import sys
 from collections import defaultdict
 
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
+
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
     eval_paths     = list(snakemake.input.evals)          # type: ignore[name-defined]
     class_path     = snakemake.input.classification       # type: ignore[name-defined]
     out_path       = snakemake.output[0]                  # type: ignore[name-defined]

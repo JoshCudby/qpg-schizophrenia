@@ -1,6 +1,9 @@
+import logging
 import re
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 
 def _row_to_paths(row: np.ndarray, T: int, V: int,
@@ -69,26 +72,27 @@ def parse_gurobi_solution(gurobi_output: str, T: int, V: int,
 
 
 def log_graph_breaks(paths: list[list[tuple[int, str]]], graph) -> None:
-    """Print any consecutive path steps that do not follow a valid graph edge."""
+    """Log any consecutive path steps that do not follow a valid graph edge."""
     for idx, path in enumerate(paths):
         for i in range(len(path) - 1):
             if path[i+1][1] != 'end' and (path[i][1], path[i+1][1]) not in graph.edges:
-                print(f'Graph step {(path[i][1], path[i+1][1])} in path {idx} at step {i} not in graph edges')
+                log.warning("Graph step %s in path %d at step %d not in graph edges",
+                            (path[i][1], path[i+1][1]), idx, i)
 
 
 def log_paths(paths: list[list[tuple[int, str]]]) -> None:
-    """Print both haplotype paths side-by-side with aligned time and node columns."""
+    """Log both haplotype paths side-by-side with aligned time and node columns."""
     col_w = max(len(node) for path in paths for _, node in path) + 8
     header = f"{'Path 0':<{col_w}}  Path 1"
-    print(header)
-    print('-' * len(header))
+    log.info(header)
+    log.info('-' * len(header))
     for (t0, n0), (t1, n1) in zip(paths[0], paths[1]):
         left = f't={t0:>3}  {n0}'
-        print(f'{left:<{col_w}}  t={t1:>3}  {n1}')
+        log.info('%s  t=%3d  %s', f'{left:<{col_w}}', t1, n1)
 
 
 def log_visits(paths: list[list[tuple[int, str]]], graph) -> None:
-    """Print expected vs actual node visit counts across both haplotype paths."""
+    """Log expected vs actual node visit counts across both haplotype paths."""
     visit_counts = {node: 0 for node in list(graph.nodes)}
     visit_counts['end'] = 0
     for path in paths:
@@ -101,7 +105,7 @@ def log_visits(paths: list[list[tuple[int, str]]], graph) -> None:
         node: visit_counts[node + '_+'] + visit_counts[node + '_-']
         for node in base_node_names
     }
-    print('Node &\tExpected &\tActual\\\\')
+    log.info('Node &\tExpected &\tActual\\\\')
     for node in sorted(base_node_names):
-        print(f'{node} &\t{graph.nodes[node + "_+"]["weight"]} &\t{combined_visit_counts[node]}\\\\')
-    print(f'end &\t0 &\t {visit_counts["end"]}')
+        log.info('%s &\t%d &\t%d\\\\', node, graph.nodes[node + "_+"]["weight"], combined_visit_counts[node])
+    log.info('end &\t0 &\t %d', visit_counts["end"])

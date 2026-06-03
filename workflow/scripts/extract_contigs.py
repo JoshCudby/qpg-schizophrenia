@@ -1,7 +1,12 @@
+import logging
 import re
 import sys
 import os
 import argparse
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def reverse_complement(seq: str) -> str:
@@ -53,7 +58,7 @@ def extract_contigs(gfa_path: str, out_dir: str) -> None:
         seq_parts = []
         for node, strand in path_nodes:
             if node not in segments:
-                print(f"Warning: node '{node}' not found in GFA segments", file=sys.stderr)
+                log.warning("Node '%s' not found in GFA segments", node)
                 continue
             node_seq = segments[node]
             if strand == '-':
@@ -66,11 +71,12 @@ def extract_contigs(gfa_path: str, out_dir: str) -> None:
             out_file.write(f">{header}\n")
             out_file.write(''.join(seq_parts) + '\n')
 
-    print(f"Wrote {len(gfa_paths)} FASTA file(s) to {out_dir}/", file=sys.stderr)
+    log.info("Wrote %d FASTA file(s) to %s/", len(gfa_paths), out_dir)
 
 
 def main():
     """Extract per-path FASTA sequences from a GFA file."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Extract per-path FASTA sequences from a GFA file."
     )
@@ -81,8 +87,10 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    extract_contigs(snakemake.input[0], snakemake.output[0])   # type: ignore[name-defined]
+    setup_logging(                                                        # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                                # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                                # type: ignore[name-defined]
+    )
+    extract_contigs(snakemake.input[0], snakemake.output[0])             # type: ignore[name-defined]
 except NameError:
     main()

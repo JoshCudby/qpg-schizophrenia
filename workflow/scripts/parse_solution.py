@@ -1,9 +1,12 @@
+import logging
 import pickle
-import sys
 import argparse
 
 from common.parse_utils import (parse_mqlib_solution, parse_gurobi_solution,
                                  log_graph_breaks, log_paths, log_visits)
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> None:
@@ -15,7 +18,7 @@ def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> Non
     offset = data["offset"]
     T      = data["T"]
     V      = data["V"]
-    print(offset, T, V)
+    log.info("Offset: %s, T: %d, V: %d", offset, T, V)
 
     if solver == "mqlib":
         paths, energy = parse_mqlib_solution(solution_file, T, V, graph, offset)
@@ -29,9 +32,9 @@ def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> Non
             for step in path:
                 f.write(str(step) + ', ')
             f.write('\n')
-            print(path)
+            log.info("Path: %s", path)
 
-    print(f'Energy: {energy}\n')
+    log.info("Energy: %s", energy)
     log_paths(paths)
     log_graph_breaks(paths, graph)
     log_visits(paths, graph)
@@ -39,6 +42,7 @@ def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> Non
 
 def main():
     """Parse a QUBO solver output and write haplotype traversal paths."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Parse solver output into haplotype path representations."
     )
@@ -52,13 +56,15 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    run(                                        # type: ignore[name-defined]
-        snakemake.input[0],                    # type: ignore[name-defined]
-        snakemake.input[1],                    # type: ignore[name-defined]
-        snakemake.params[0],                   # type: ignore[name-defined]
-        snakemake.output[0],                   # type: ignore[name-defined]
+    setup_logging(                                       # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,               # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,               # type: ignore[name-defined]
+    )
+    run(                                                 # type: ignore[name-defined]
+        snakemake.input[0],                             # type: ignore[name-defined]
+        snakemake.input[1],                             # type: ignore[name-defined]
+        snakemake.params[0],                            # type: ignore[name-defined]
+        snakemake.output[0],                            # type: ignore[name-defined]
     )
 except NameError:
     main()

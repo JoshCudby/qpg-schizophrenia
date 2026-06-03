@@ -204,8 +204,8 @@ rule verify_c4_diagnostics:
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/alfapang/c4_diagnostics.log",
-        "logs/{truth_contig}/alfapang/c4_diagnostics.err"
+        stdout="logs/{truth_contig}/alfapang/c4_diagnostics.log",
+        stderr="logs/{truth_contig}/alfapang/c4_diagnostics.err"
     params:
         reference=config["reference_short_name"]
     script:
@@ -245,8 +245,8 @@ rule verify_herv_insertion:
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/alfapang/verify_herv_insertion.log",
-        "logs/{truth_contig}/alfapang/verify_herv_insertion.err"
+        stdout="logs/{truth_contig}/alfapang/verify_herv_insertion.log",
+        stderr="logs/{truth_contig}/alfapang/verify_herv_insertion.err"
     script:
         "../scripts/verify_herv_insertion.py"
 
@@ -293,7 +293,7 @@ rule shred_truth:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/shred/shred.log",
-        stder="logs/{truth_contig}/shred/shred.err"
+        stderr="logs/{truth_contig}/shred/shred.err"
     params:
         seed=1,
         length=300,
@@ -316,10 +316,10 @@ rule minigraph_cov:
     conda:
         "../envs/environment.yaml"
     log:
-        log="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
-        err="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
+        stdout="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
+        stderr="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
     shell:
-        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.err}"
+        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.stderr}"
 
 
 rule tag_gfa:

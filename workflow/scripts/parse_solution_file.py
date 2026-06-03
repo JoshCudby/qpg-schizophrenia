@@ -1,9 +1,12 @@
-import sys
+import logging
 import argparse
 import numpy as np
 import json
 import networkx
 from common.parse_utils import (sample_list_to_paths, log_graph_breaks, log_paths, log_visits)
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def run(solutions_npz: str, qubo_by_contig: dict[str, str],
@@ -11,7 +14,7 @@ def run(solutions_npz: str, qubo_by_contig: dict[str, str],
     """Parse an external npz of QUBO solution matrices and write per-sample haplotype paths."""
     solutions_data = np.load(solutions_npz)
     for contig in qubo_by_contig.keys():
-        print(f'Contig: {contig}')
+        log.info("Contig: %s", contig)
         solutions = solutions_data[f'{contig}_states']
         energy = solutions_data[f'{contig}_energy']
         output_file = output_by_contig[contig]
@@ -31,9 +34,9 @@ def run(solutions_npz: str, qubo_by_contig: dict[str, str],
                 for step in path:
                     f.write(str(step) + ', ')
                 f.write('\n')
-                print(path)
+                log.info("Path: %s", path)
 
-        print(f'Energy: {energy}\n')
+        log.info("Energy: %s", energy)
         log_paths(paths)
         log_graph_breaks(paths, graph)
         log_visits(paths, graph)
@@ -70,13 +73,15 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log.stdout, "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log.stder,  "w")   # type: ignore[name-defined]
-    truth_contigs = snakemake.params.truth_contigs  # type: ignore[name-defined]
-    run(                                            # type: ignore[name-defined]
-        snakemake.input.solutions,                 # type: ignore[name-defined]
-        snakemake.params.qubo_by_contig,           # type: ignore[name-defined]
-        dict(zip(truth_contigs, snakemake.output)),# type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    truth_contigs = snakemake.params.truth_contigs               # type: ignore[name-defined]
+    run(                                                         # type: ignore[name-defined]
+        snakemake.input.solutions,                              # type: ignore[name-defined]
+        snakemake.params.qubo_by_contig,                        # type: ignore[name-defined]
+        dict(zip(truth_contigs, snakemake.output)),             # type: ignore[name-defined]
     )
 except NameError:
     main()

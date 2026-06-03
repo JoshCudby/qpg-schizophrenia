@@ -11,9 +11,14 @@ Output columns:
     rname  len-t  len-q  covered  %used  ncontig  nbreaks  nindel  ndiff  %identity
 """
 
+import logging
 import re
 import sys
 import argparse
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 INDEL_MAX = 10
 DIFF_MAX  = 100
@@ -137,7 +142,7 @@ def process_sam(sam_path: str, rseq: dict[str, str]) -> dict[str, dict]:
                     pass
 
                 else:
-                    print(f"Unexpected CIGAR op {op}", file=sys.stderr)
+                    log.warning("Unexpected CIGAR op %s", op)
 
     # diff_cost converts a DIFF_PERC-length window of mismatches into a score of 1.0
     diff_cost = 1.0 / (DIFF_PERC / 100.0)
@@ -272,6 +277,7 @@ def run(truth: str, candidate: str, qt: str, tq: str, outfile: str) -> None:
 
 def main():
     """Compute assembly evaluation statistics from candidate and truth SAM files."""
+    setup_logging()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--truth",     required=True, help="Truth FASTA file")
     parser.add_argument("--candidate", required=True, help="Candidate FASTA file")
@@ -283,14 +289,16 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    run(                                        # type: ignore[name-defined]
-        snakemake.input["truth"],              # type: ignore[name-defined]
-        snakemake.input["candidate"],          # type: ignore[name-defined]
-        snakemake.input["qt"],                 # type: ignore[name-defined]
-        snakemake.input["tq"],                 # type: ignore[name-defined]
-        snakemake.output[0],                   # type: ignore[name-defined]
+    setup_logging(                                       # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,               # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,               # type: ignore[name-defined]
+    )
+    run(                                                 # type: ignore[name-defined]
+        snakemake.input["truth"],                       # type: ignore[name-defined]
+        snakemake.input["candidate"],                   # type: ignore[name-defined]
+        snakemake.input["qt"],                          # type: ignore[name-defined]
+        snakemake.input["tq"],                          # type: ignore[name-defined]
+        snakemake.output[0],                            # type: ignore[name-defined]
     )
 except NameError:
     main()

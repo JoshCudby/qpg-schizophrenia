@@ -55,7 +55,7 @@ rule build_qubo_matrix:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/qubo_matrix/qubo_matrix.log",
-        stder="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
+        stderr="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
     params:
         coverage=config["haplotype_coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
@@ -117,7 +117,7 @@ rule solve_gurobi:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi/gurobi_{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
+        stderr="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
     resources:
@@ -137,7 +137,7 @@ rule solve_gurobi_miqp:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.err",
+        stderr="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
     resources:
@@ -164,7 +164,7 @@ rule parse_solution:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/{solver}/parse.{time_limit}.log",
-        stder="logs/{truth_contig}/{solver}/parse.{time_limit}.err"
+        stderr="logs/{truth_contig}/{solver}/parse.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:
@@ -185,7 +185,7 @@ rule parse_solution_file:
         "../envs/environment.yaml"
     log:
         stdout="logs/{solver}/parse_{solver}.0.log",
-        stder="logs/{solver}/parse_{solver}.0.err"
+        stderr="logs/{solver}/parse_{solver}.0.err"
     params:
         truth_contigs=config["truth_contigs"],
         qubo_by_contig={tc: f"resources/qubo_data/{tc}/components.json" for tc in config["truth_contigs"]}
@@ -204,7 +204,7 @@ rule parse_miqp_solution:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.err"
+        stderr="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.err"
     script:
         "../scripts/parse_miqp_solution.py"
 
@@ -225,7 +225,7 @@ rule paths_to_seqs:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.log",
-        stder="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.err"
+        stderr="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:

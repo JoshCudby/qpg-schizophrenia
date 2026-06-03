@@ -35,6 +35,8 @@ from Bio.Seq import Seq
 import argparse
 from collections import Counter
 
+from common.logging_utils import setup_logging
+
 # Primary 6-mer AA signatures (positions 1120-1125, Lögdberg et al. / C4Investigator paper).
 # False-positive rate ~1 in 64 M vs ~1 in 160 K for the 4-mer fallbacks.
 C4A_AA_PRIMARY = "PCPVLD"
@@ -574,8 +576,10 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log.stdout, "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log.stderr, "w")   # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
     fasta_files = (                                 # type: ignore[name-defined]
         list(snakemake.input.truth) +              # type: ignore[name-defined]
         list(snakemake.input.candidate)            # type: ignore[name-defined]

@@ -1,3 +1,4 @@
+import logging
 import numpy as np
 from itertools import product
 import pickle
@@ -6,6 +7,9 @@ import argparse
 import networkx as nx
 
 from common.graph_utils import oriented_graph_with_copy_numbers
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def qubo_matrix_from_graph(graph: nx.DiGraph,
@@ -75,7 +79,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
     weights = np.array([graph.nodes[nodes[2 * i]]["weight"] for i in range(V)])
     node_scalings = np.array([1] * V)
     for node_name in diagnostic_nodes:
-        print(f'Increasing weight on node {node_name}')
+        log.info("Increasing weight on node %s", node_name)
         node_scalings[nodes.index(node_name + '_+') // 2] *= 5
 
     for i in range(V):
@@ -97,12 +101,12 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
 def run(gfa_path: str, output_pkl: str, output_mqlib: str,
         coverage: float, diagnostic_nodes: list[str]) -> None:
     """Build and save the QUBO matrix from a GFA graph."""
-    print('Building graph')
+    log.info("Building graph")
     oriented_graph = oriented_graph_with_copy_numbers(gfa_path, coverage)
-    print('Building QUBO data')
+    log.info("Building QUBO data")
     Q, offset, T, V = qubo_matrix_from_graph(oriented_graph, diagnostic_nodes)
 
-    print('Saving data')
+    log.info("Saving data")
     to_save = {
         'Q': Q.tolist(),
         'offset': offset,
@@ -110,12 +114,11 @@ def run(gfa_path: str, output_pkl: str, output_mqlib: str,
         'V': V,
         'graph': oriented_graph
     }
-    print(f'Offset: {offset}')
-    print(f'T: {T}, V: {V}')
+    log.info("Offset: %s, T: %d, V: %d", offset, T, V)
     with open(output_pkl, 'wb') as file:
         pickle.dump(to_save, file)
 
-    print('Writing to MQLib format')
+    log.info("Writing to MQLib format")
     upper_triangular = np.triu(Q)
     nonzero_indices  = np.nonzero(upper_triangular)
     nonzero_count    = int(nonzero_indices[0].shape[0])
@@ -133,6 +136,7 @@ def run(gfa_path: str, output_pkl: str, output_mqlib: str,
 
 def main():
     """Build a diploid QUBO matrix from a GFA pangenome graph."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Construct a QUBO matrix for diploid path-finding from a GFA graph."
     )
@@ -148,8 +152,10 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")                         # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")                         # type: ignore[name-defined]
+    setup_logging(                                                    # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                            # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                            # type: ignore[name-defined]
+    )
     run(                                                              # type: ignore[name-defined]
         snakemake.input[0],                                          # type: ignore[name-defined]
         snakemake.output[0],                                         # type: ignore[name-defined]
