@@ -9,8 +9,9 @@ from common.logging_utils import setup_logging
 log = logging.getLogger("pipeline")
 
 
-def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> None:
-    """Parse a solver output and write the resulting haplotype paths to output_file."""
+def run(qubo_pkl: str, solution_file: str, solver: str,
+        output_file: str, energy_file: str) -> None:
+    """Parse a solver output and write haplotype paths and energy to output files."""
     with open(qubo_pkl, 'rb') as f:
         data = pickle.load(f)
 
@@ -34,6 +35,9 @@ def run(qubo_pkl: str, solution_file: str, solver: str, output_file: str) -> Non
             f.write('\n')
             log.info("Path: %s", path)
 
+    with open(energy_file, 'w') as f:
+        f.write(f"{energy}\n")
+
     log.info("Energy: %s", energy)
     log_paths(paths)
     log_graph_breaks(paths, graph)
@@ -48,11 +52,12 @@ def main():
     )
     parser.add_argument("qubo",     help="Pickled QUBO data file (.pkl)")
     parser.add_argument("solution", help="Solver output file")
-    parser.add_argument("output",   help="Output paths file")
+    parser.add_argument("output",        help="Output paths file")
+    parser.add_argument("energy_file",   help="Output energy file")
     parser.add_argument("--solver", choices=["mqlib", "gurobi"], required=True,
                         help="Solver that produced the solution file")
     args = parser.parse_args()
-    run(args.qubo, args.solution, args.solver, args.output)
+    run(args.qubo, args.solution, args.solver, args.output, args.energy_file)
 
 
 try:
@@ -65,6 +70,7 @@ try:
         snakemake.input[1],                             # type: ignore[name-defined]
         snakemake.params[0],                            # type: ignore[name-defined]
         snakemake.output[0],                            # type: ignore[name-defined]
+        snakemake.output[1],                            # type: ignore[name-defined]
     )
 except NameError:
     main()

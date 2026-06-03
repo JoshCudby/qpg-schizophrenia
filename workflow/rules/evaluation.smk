@@ -201,6 +201,12 @@ rule summarize_evaluations:
             truth_number=[1, 2]
         ),
         classification="{truth_contig}/evaluate/classification.{solver}.txt",
+        energy=lambda wildcards: expand(
+            "{truth_contig}/{solver}/{solver}_energy.{time_limit}.txt",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            time_limit=config["time_limits"],
+        ),
     output:
         report(
             "{truth_contig}/evaluate/summary.{solver}_{type}.txt",

@@ -159,7 +159,8 @@ rule parse_solution:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/{solver}/{solver}_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt"
+        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
+        "{truth_contig}/{solver}/{solver}_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
     log:
@@ -199,7 +200,8 @@ rule parse_miqp_solution:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/gurobi_miqp/gurobi_miqp_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt"
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt",
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
     log:

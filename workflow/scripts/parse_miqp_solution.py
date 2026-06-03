@@ -63,8 +63,8 @@ def miqp_solution_to_paths(solution: np.ndarray, T: int, V: int,
     return paths
 
 
-def run(qubo_pkl: str, solution_file: str, output_path: str) -> None:
-    """Parse a MIQP solver output and write the resulting haplotype paths."""
+def run(qubo_pkl: str, solution_file: str, output_path: str, energy_file: str) -> None:
+    """Parse a MIQP solver output and write haplotype paths and energy to output files."""
     with open(qubo_pkl, 'rb') as f:
         data = pickle.load(f)
 
@@ -88,6 +88,9 @@ def run(qubo_pkl: str, solution_file: str, output_path: str) -> None:
             f.write('\n')
             log.info("Path: %s", path)
 
+    with open(energy_file, 'w') as f:
+        f.write(f"{obj_val}\n")
+
     log_paths(paths)
     log_graph_breaks(paths, graph)
     log_visits(paths, graph)
@@ -101,9 +104,10 @@ def main():
     )
     parser.add_argument("qubo_pkl",  help="Pickled QUBO data file (.pkl)")
     parser.add_argument("solution",  help="MIQP solver output file")
-    parser.add_argument("output",    help="Output paths file")
+    parser.add_argument("output",       help="Output paths file")
+    parser.add_argument("energy_file",  help="Output energy file")
     args = parser.parse_args()
-    run(args.qubo_pkl, args.solution, args.output)
+    run(args.qubo_pkl, args.solution, args.output, args.energy_file)
 
 
 try:
@@ -115,6 +119,7 @@ try:
         qubo_pkl=snakemake.input[0],                            # type: ignore[name-defined]
         solution_file=snakemake.input[1],                       # type: ignore[name-defined]
         output_path=snakemake.output[0],                        # type: ignore[name-defined]
+        energy_file=snakemake.output[1],                        # type: ignore[name-defined]
     )
 except NameError:
     main()
