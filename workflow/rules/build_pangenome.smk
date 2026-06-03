@@ -34,6 +34,20 @@ rule download_chr6_c4_gfa:
         wget -q -O {output} https://raw.githubusercontent.com/pangenome/odgi/master/test/chr6.C4.gfa 2> {log}
         """
 
+        
+def get_reads_input(wildcards):
+    """Return reads for mapping, in priority order:
+    1. Pipeline-downloaded reads (from download_read_data rule) if a cram_url is configured.
+    2. Manually placed *.fastq.gz files in real_reads_dir/{truth_contig}/.
+    3. Simulated shredded reads as fallback.
+    """
+    if wildcards.truth_contig in config.get("cram_urls", {}):
+        return [
+            f"{wildcards.truth_contig}/reads/{wildcards.truth_contig}_c4_R1.fastq.gz",
+            f"{wildcards.truth_contig}/reads/{wildcards.truth_contig}_c4_R2.fastq.gz",
+        ]
+    return f"{wildcards.truth_contig}/shred/truth.shred.fa"
+
 
 rule extract_herv_reference:
     """

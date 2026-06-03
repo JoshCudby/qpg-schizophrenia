@@ -148,6 +148,28 @@ rule parse_solution:
         "../scripts/parse_solution.py"
 
 
+rule parse_solution_file:
+    """
+    Decode a file containing matrices of QUBO binary solution vectors, provided by an external source, 
+    into haplotype traversal paths for each sample.
+    """
+    input:
+        solutions="resources/best_states_{solver}.npz",
+        qubo_data=expand("resources/qubo_data/{truth_contig}/components.json", truth_contig=config["truth_contigs"])
+    output:
+        expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"])
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{solver}/parse_{solver}.0.log",
+        stder="logs/{solver}/parse_{solver}.0.err"
+    params:
+        truth_contigs=config["truth_contigs"],
+        qubo_by_contig={tc: f"resources/qubo_data/{tc}/components.json" for tc in config["truth_contigs"]}
+    script:
+        "../scripts/parse_solution_file.py"
+
+
 rule parse_miqp_solution:
     """Decode a Gurobi MIQP arc-flow solution into haplotype traversal paths."""
     input:
