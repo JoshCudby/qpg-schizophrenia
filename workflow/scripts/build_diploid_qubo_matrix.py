@@ -74,7 +74,6 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
     # Visit counts match expected copy numbers
     weights = np.array([graph.nodes[nodes[2 * i]]["weight"] for i in range(V)])
     node_scalings = np.array([1] * V)
-    print(nodes)
     for node_name in diagnostic_nodes:
         print(f'Increasing weight on node {node_name}')
         node_scalings[nodes.index(node_name + '_+') // 2] *= 5
@@ -88,8 +87,10 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
 
     Q = Q.reshape((2 * T * (V+1) * 2, 2 * T * (V+1) * 2))
     Q = 0.5 * (Q + Q.T)
-    Q = np.delete(Q, [np.ravel_multi_index((t, V, 1), dims=(T, V+1, 2)) for t in range(T)], 0)
-    Q = np.delete(Q, [np.ravel_multi_index((t, V, 1), dims=(T, V+1, 2)) for t in range(T)], 1)
+    del_idx = [np.ravel_multi_index((X, t, V, 1), dims=(2, T, V+1, 2))
+               for X in range(2) for t in range(T)]
+    Q = np.delete(Q, del_idx, 0)
+    Q = np.delete(Q, del_idx, 1)
     return Q, offset, T, V
 
 

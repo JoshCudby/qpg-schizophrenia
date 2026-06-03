@@ -1,7 +1,7 @@
 import re
 
 LARGE_MEM = 32000
-LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o {config['logging']}/%J.out -e {config['logging']}/%J.err"
+LARGE_MEM_EXTRA_STRING = f"-G qpg -R 'select[mem>{LARGE_MEM}] rusage[mem={LARGE_MEM}]' -M {LARGE_MEM} -o /lustre/scratch127/qpg/schizophrenia/logs/%J.out -e /lustre/scratch127/qpg/schizophrenia/logs/%J.err"
 
 
 def _parse_diagnostic_nodes(*diag_files):
@@ -34,7 +34,7 @@ rule build_miqp:
         stdout="logs/{truth_contig}/miqp/build_miqp_arc.log",
         stderr="logs/{truth_contig}/miqp/build_miqp_arc.err",
     params:
-        coverage=config["coverage"],
+        coverage=config["haplotype_coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
             input.c4_diag, input.herv_diag
         ),
@@ -57,7 +57,7 @@ rule build_qubo_matrix:
         stdout="logs/{truth_contig}/qubo_matrix/qubo_matrix.log",
         stder="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
     params:
-        coverage=config["coverage"],
+        coverage=config["haplotype_coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
             input.c4_diag, input.herv_diag
         ),

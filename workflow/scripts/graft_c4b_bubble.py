@@ -5,15 +5,16 @@ Called between vg-simplify and the grep/unchop steps so the restored bubble
 goes through odgi unchop along with everything else.
 
 Algorithm:
-  1. Find LSPVIH in smooth.gfa paths → extract C4B sequence around isotypic site
-  2. Find PCPVLD in smooth.gfa paths → extract C4A sequence (same window)
-  3. Compute the shared flanking sequence (LCP + LCS of the two windows)
-  4. In simplify.gfa, find a PCPVLD-containing path and locate where:
-       - anchor_left ends  (= end of LCP)
-       - anchor_right starts (= start of LCS)
-     Both must fall on node boundaries (verified against HG03453 data).
-  5. Add a new S node holding the C4B-specific sequence.
-  6. Add two L edges: left_anchor → C4B_node → right_anchor.
+  1. Find LSPVIH in smooth.gfa paths → record the 18 nt encoding it as the C4B-specific sequence.
+  2. Find PCPVLD in smooth.gfa paths → confirm the C4A diagnostic site is present.
+  3. In simplify.gfa, find a PCPVLD-containing path and locate the node boundaries
+     flanking the PCPVLD codons exactly:
+       - anchor_left  ends   at pcpvld_pos      (start of PCPVLD)
+       - anchor_right starts at pcpvld_pos + 18 (end of PCPVLD)
+     Anchoring at the 18 nt motif keeps the bubble tight, maximising unique-kmer
+     coverage on C4A/C4B nodes.
+  4. Add a new S node holding the 18 nt C4B-specific sequence.
+  5. Add two L edges: left_anchor → C4B_node → right_anchor.
 
 Idempotent: if LSPVIH is already present in simplify.gfa the file is copied
 unchanged.
@@ -42,7 +43,7 @@ except NameError:
 
 MOTIF_C4B = "LSPVIH"
 MOTIF_C4A = "PCPVLD"
-WINDOW    = 400   # nt on each side of the motif for the bubble window
+MOTIF_NT_LEN = 18  # 6 amino acids × 3 nt
 
 
 def flip_orient(orient: str) -> str:
@@ -139,24 +140,13 @@ c4a_full_seq = path_seq(smooth_nodes, smooth_paths[c4a_path_name])
 c4b_motif_pos = motif_nt_pos(c4b_full_seq, MOTIF_C4B)
 c4a_motif_pos = motif_nt_pos(c4a_full_seq, MOTIF_C4A)
 
-c4b_window = c4b_full_seq[max(0, c4b_motif_pos - WINDOW) : c4b_motif_pos + 18 + WINDOW]
-c4a_window = c4a_full_seq[max(0, c4a_motif_pos - WINDOW) : c4a_motif_pos + 18 + WINDOW]
+if c4b_motif_pos < 0:
+    sys.exit(f"ERROR: {MOTIF_C4B} not found by frame-translation in C4B path {c4b_path_name}")
+c4b_specific_seq = c4b_full_seq[c4b_motif_pos : c4b_motif_pos + MOTIF_NT_LEN]
 
-min_len = min(len(c4b_window), len(c4a_window))
-shared_prefix_len = 0
-while shared_prefix_len < min_len and c4b_window[shared_prefix_len] == c4a_window[shared_prefix_len]:
-    shared_prefix_len += 1
-shared_suffix_len = 0
-while shared_suffix_len < min_len - shared_prefix_len and c4b_window[-(shared_suffix_len + 1)] == c4a_window[-(shared_suffix_len + 1)]:
-    shared_suffix_len += 1
-
-c4b_specific_seq = c4b_window[
-    shared_prefix_len : len(c4b_window) - shared_suffix_len if shared_suffix_len else len(c4b_window)
-]
-
-print(f"\nBubble: shared_prefix={shared_prefix_len}bp  C4B_middle={len(c4b_specific_seq)}bp  shared_suffix={shared_suffix_len}bp")
+print(f"\nC4B-specific sequence ({MOTIF_NT_LEN} nt encoding {MOTIF_C4B}): {c4b_specific_seq}")
 if not c4b_specific_seq:
-    sys.exit("ERROR: C4B middle is empty — cannot compute bubble boundaries")
+    sys.exit("ERROR: C4B-specific sequence is empty")
 
 
 print(f"\nLoading {simplify_path}")
@@ -189,17 +179,8 @@ pcpvld_pos = motif_nt_pos(ref_full_seq, MOTIF_C4A)
 if pcpvld_pos < 0:
     sys.exit(f"ERROR: {MOTIF_C4A} not found by frame-translation in simplify.gfa C4A path")
 
-# In the window, PCPVLD sits (WINDOW - shared_prefix_len) bp past the left bubble boundary
-# and (WINDOW - shared_suffix_len) bp before the right bubble boundary (from motif end).
-left_bubble_end    = pcpvld_pos - (WINDOW - shared_prefix_len)
-right_bubble_start = pcpvld_pos + 18 + (WINDOW - shared_suffix_len)
-
-if left_bubble_end < 0:
-    print(f"  Left boundary predates path slice (left_bubble_end={left_bubble_end}); clamping to 0")
-    left_bubble_end = 0
-if right_bubble_start > len(ref_full_seq):
-    print(f"  Right boundary extends past path end (right_bubble_start={right_bubble_start}); clamping to {len(ref_full_seq)}")
-    right_bubble_start = len(ref_full_seq)
+left_bubble_end    = pcpvld_pos
+right_bubble_start = pcpvld_pos + MOTIF_NT_LEN
 
 print(f"  PCPVLD at path pos {pcpvld_pos}, bubble boundaries: [{left_bubble_end}, {right_bubble_start})")
 
