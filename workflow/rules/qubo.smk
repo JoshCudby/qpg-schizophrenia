@@ -65,6 +65,29 @@ rule build_qubo_matrix:
         "../scripts/build_diploid_qubo_matrix.py"
 
 
+rule build_qubo_components:
+    """Build unscaled QUBO component matrices (npz) and metadata (json) from the coverage-annotated GFA."""
+    input:
+        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
+    output:
+        npz="{truth_contig}/qubo_matrix/qubo_components.npz",
+        json="{truth_contig}/qubo_matrix/qubo_components.json",
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/qubo_matrix/qubo_components.log",
+        stderr="logs/{truth_contig}/qubo_matrix/qubo_components.err",
+    params:
+        coverage=config["haplotype_coverage"],
+        diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
+            input.c4_diag, input.herv_diag
+        ),
+    script:
+        "../scripts/build_qubo_components.py"
+
+
 # TODO: multithread several runs and collect best answer(s)?
 rule solve_mqlib:
     """Run the MQLib QUBO heuristic solver (PALUBECKIS2004bMST2) at a given time limit."""
