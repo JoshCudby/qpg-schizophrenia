@@ -345,35 +345,10 @@ rule minigraph_cov:
         """
 
 
-rule patch_short_node_cov:
-    """Patch minigraph coverage for nodes too short to carry minimizer anchors.
-
-    With the default k=17, w=11, any node shorter than 27 bp gets zero minimizers
-    in minigraph's index and therefore dc=0 regardless of read depth.  This rule
-    replaces those zero values by counting reads that contain the node sequence as
-    an exact substring (forward or reverse complement).
-    """
-    input:
-        mg="{truth_contig}/minigraph_cov/mapped.mg",
-        fa=get_reads_input,
-    output:
-        "{truth_contig}/minigraph_cov/patched.mg"
-    params:
-        threshold=50,
-        min_len=15,
-    conda:
-        "../envs/environment.yaml"
-    log:
-        stdout="logs/{truth_contig}/minigraph_cov/patch_short_node_cov.log",
-        stderr="logs/{truth_contig}/minigraph_cov/patch_short_node_cov.err"
-    script:
-        "../scripts/patch_short_node_cov.py"
-
-
 rule tag_gfa:
     """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
     input:
-        "{truth_contig}/minigraph_cov/patched.mg"
+        "{truth_contig}/minigraph_cov/mapped.mg"
     output:
         "{truth_contig}/minigraph_cov/tagged.gfa"
     conda:
