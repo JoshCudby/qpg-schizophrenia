@@ -6,9 +6,9 @@ reconstructs the mapping from vg internal node IDs to original GFA node IDs
 by matching sequences (exact chunk lookup), then aggregates per-original-node
 depth from the GAF traversal records.
 
-SC:f = sum(query_length for each read traversing this node) / node_length
-       ≈ mean per-base depth, comparable to minigraph's dc:f.
-KC:i = int(SC * node_length + 0.5)
+SC:f = sum(bases of each read that fall within this node) / node_length
+       = mean per-base depth, comparable to minigraph's dc:f.
+KC:i = int(SC * node_length + 0.5)  (= total aligned bases, rounded)
 EC:i = number of reads crossing each edge (either orientation).
 """
 
@@ -24,20 +24,22 @@ log = logging.getLogger("pipeline")
 CHUNK_SIZE = 32  # vg autoindex node-chop size
 
 
-def load_vg_graph(gbz_path: str) -> dict[str, str]:
-    """Dump GBZ with `vg view -g` and return {sequence: vg_id}."""
+def load_vg_graph(gbz_path: str) -> tuple[dict[str, str], dict[str, int]]:
+    """Dump GBZ with `vg view -g` and return ({sequence: vg_id}, {vg_id: length})."""
     log.info("Dumping vg GBZ: %s", gbz_path)
     result = subprocess.run(
         ["vg", "view", "-g", gbz_path],
         capture_output=True, text=True, check=True,
     )
     seq_to_vg: dict[str, str] = {}
+    vg_node_len: dict[str, int] = {}
     for line in result.stdout.splitlines():
         if line.startswith("S\t"):
             fields = line.split("\t")
             seq_to_vg[fields[2]] = fields[1]
-    log.info("Loaded %d vg internal nodes", len(seq_to_vg))
-    return seq_to_vg
+            vg_node_len[fields[1]] = len(fields[2])
+    log.info("Loaded %d vg internal nodes", len(vg_node_len))
+    return seq_to_vg, vg_node_len
 
 
 def build_id_mapping(
@@ -78,20 +80,26 @@ def parse_gaf(
     gaf_path: str,
     vg_to_orig: dict[str, str],
     orig_node_len: dict[str, int],
+    vg_node_len: dict[str, int],
 ) -> tuple[dict[str, float], dict[tuple[str, str], int]]:
     """
     Accumulate per-original-node depth and per-original-edge traversal counts.
 
-    For each alignment:
-    - Consecutive vg sub-nodes belonging to the same original node are collapsed
-      so one read contributes exactly once per original node.
-    - Depth contribution per traversal = min(query_length, node_length), so that
-      short nodes (node_length << read_length) receive ~1× per traversing read
-      while long nodes receive query_length/node_length as expected.
-    - An edge (A, B) is counted for every transition between distinct original nodes.
+    For each alignment the aligned bases are distributed across the traversed vg
+    sub-nodes by computing the overlap of the read's alignment window
+    [path_start, path_end) with each sub-node's path window
+    [path_pos, path_pos + vg_node_len). path_start/path_end (GAF columns 7-8)
+    are used rather than query_start/query_end because vg prepends leading
+    context nodes to the path, making path_pos=0 correspond to the beginning
+    of the first path node, not the beginning of the read alignment.
+    Each base of the read is counted exactly once, against whichever original
+    node it actually falls in.
+
+    An edge (A, B) is counted once per read for every transition between
+    distinct original nodes within a single path.
 
     Returns:
-        node_depth: {orig_id: total_effective_bases_mapped}
+        node_depth: {orig_id: total_bases_mapped}
         edge_counts: {(orig_id_a, orig_id_b): count}
     """
     node_depth: dict[str, float] = defaultdict(float)
@@ -110,20 +118,41 @@ def parse_gaf(
             if path_str == "*":
                 n_unmapped += 1
                 continue
-            query_len = int(fields[1])
+
+            # Use path coordinates (cols 7-8): the alignment covers path positions
+            # [path_start, path_end).  path_pos below tracks the cumulative offset
+            # of each vg sub-node from the beginning of the path field, so the
+            # overlap formula works in a consistent coordinate system.
+            # (query_start / query_end are the same span but anchored to the read;
+            # path_start accounts for any leading context vg prepends to the path.)
+            path_start = int(fields[7])
+            path_end = int(fields[8])
+
             # Parse ">id" and "<id" tokens from the path field
             vg_ids = re.findall(r"[><](\d+)", path_str)
-            # Map to original IDs, collapsing consecutive same-node sub-nodes
-            orig_path: list[str] = []
+
+            path_pos = 0
+            prev_orig: str | None = None
+
             for vg_id in vg_ids:
+                vlen = vg_node_len.get(vg_id, CHUNK_SIZE)
                 orig_id = vg_to_orig.get(vg_id)
-                if orig_id is not None and (not orig_path or orig_path[-1] != orig_id):
-                    orig_path.append(orig_id)
-            for orig_id in orig_path:
-                node_len = orig_node_len.get(orig_id, query_len)
-                node_depth[orig_id] += min(query_len, node_len)
-            for a, b in zip(orig_path, orig_path[1:]):
-                edge_counts[(a, b)] += 1
+
+                # Bases of this read that fall within this vg sub-node's path window
+                overlap = max(0, min(path_end, path_pos + vlen) - max(path_start, path_pos))
+
+                if orig_id is not None and overlap > 0:
+                    node_depth[orig_id] += overlap
+
+                # Count one edge per transition between distinct original nodes
+                if orig_id is not None and prev_orig is not None and orig_id != prev_orig:
+                    edge_counts[(prev_orig, orig_id)] += 1
+
+                if orig_id is not None:
+                    prev_orig = orig_id
+
+                path_pos += vlen
+
             n_reads += 1
 
     log.info(
@@ -173,12 +202,12 @@ try:
         stdout_path=snakemake.log.stdout,  # type: ignore[name-defined]
         stderr_path=snakemake.log.stderr,  # type: ignore[name-defined]
     )
-    seq_to_vg = load_vg_graph(snakemake.input.gbz)  # type: ignore[name-defined]
+    seq_to_vg, vg_node_len = load_vg_graph(snakemake.input.gbz)  # type: ignore[name-defined]
     vg_to_orig, orig_node_len = build_id_mapping(
         snakemake.input.gfa, seq_to_vg  # type: ignore[name-defined]
     )
     node_depth, edge_counts = parse_gaf(
-        snakemake.input.gaf, vg_to_orig, orig_node_len  # type: ignore[name-defined]
+        snakemake.input.gaf, vg_to_orig, orig_node_len, vg_node_len  # type: ignore[name-defined]
     )
     write_tagged_gfa(
         snakemake.input.gfa,  # type: ignore[name-defined]
@@ -195,7 +224,7 @@ except NameError:
     parser.add_argument("gfa", help="Original pangenome GFA")
     parser.add_argument("output", help="Output tagged GFA")
     a = parser.parse_args()
-    seq_to_vg = load_vg_graph(a.gbz)
+    seq_to_vg, vg_node_len = load_vg_graph(a.gbz)
     vg_to_orig, orig_node_len = build_id_mapping(a.gfa, seq_to_vg)
-    node_depth, edge_counts = parse_gaf(a.gaf, vg_to_orig, orig_node_len)
+    node_depth, edge_counts = parse_gaf(a.gaf, vg_to_orig, orig_node_len, vg_node_len)
     write_tagged_gfa(a.gfa, a.output, node_depth, orig_node_len, edge_counts)

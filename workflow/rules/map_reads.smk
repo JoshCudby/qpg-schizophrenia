@@ -79,7 +79,7 @@ rule download_read_data:
           "$NON_TRUTH" "$TMPD/r1.fq" "$TMPD/r2.fq" 2>> "$LOG" \
           | samtools sort -n -@ {threads} 2>> "$LOG" \
           | samtools fastq \
-              -F 12 \
+              -F 4 \
               -1 "$R1" \
               -2 "$R2" \
               -0 /dev/null -s /dev/null 2>> "$LOG"
