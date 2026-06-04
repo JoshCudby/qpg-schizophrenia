@@ -23,7 +23,7 @@ def _parse_diagnostic_nodes(*diag_files):
 rule build_miqp:
     """Build a Gurobi LP-format MIQP model from the coverage-annotated GFA."""
     input:
-        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        gfa="{truth_contig}/tagged/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
@@ -45,7 +45,7 @@ rule build_miqp:
 rule build_qubo_matrix:
     """Build the QUBO matrix (pickle) and MQLib text format from the coverage-annotated GFA."""
     input:
-        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        gfa="{truth_contig}/tagged/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
@@ -68,7 +68,7 @@ rule build_qubo_matrix:
 rule build_qubo_components:
     """Build unscaled QUBO component matrices (npz) and metadata (json) from the coverage-annotated GFA."""
     input:
-        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        gfa="{truth_contig}/tagged/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
@@ -218,7 +218,7 @@ rule paths_to_seqs:
     separate contigs to support multi-contig assemblies.
     """
     input:
-        "{truth_contig}/minigraph_cov/sorted.gfa",
+        "{truth_contig}/tagged/sorted.gfa",
         "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
     output:
         "{truth_contig}/{solver}/{solver}_seq.{time_limit}.0.fa",

@@ -50,10 +50,10 @@ def get_reads_input(wildcards):
 
 
 def get_tagged_gfa(wildcards):
-    """Route to vg_cov/tagged.gfa for real reads, minigraph_cov/tagged.gfa for simulated."""
+    """Route to vg/tagged.gfa for real reads, minigraph/tagged.gfa for simulated."""
     if wildcards.truth_contig in config.get("cram_urls", {}):
-        return f"{wildcards.truth_contig}/vg_cov/tagged.gfa"
-    return f"{wildcards.truth_contig}/minigraph_cov/tagged.gfa"
+        return f"{wildcards.truth_contig}/vg/tagged.gfa"
+    return f"{wildcards.truth_contig}/minigraph/tagged.gfa"
 
 
 rule extract_herv_reference:
@@ -334,7 +334,7 @@ rule minigraph_cov:
         qc="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv="{truth_contig}/alfapang/herv_diagnostics.txt"
     output:
-        "{truth_contig}/minigraph_cov/mapped.mg"
+        "{truth_contig}/minigraph/mapped.mg"
     params:
         reads_source=lambda wildcards: (
             "cram" if wildcards.truth_contig in config.get("cram_urls", {})
@@ -343,8 +343,8 @@ rule minigraph_cov:
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
-        stderr="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
+        stdout="logs/{truth_contig}/minigraph/minigraph_cov.log",
+        stderr="logs/{truth_contig}/minigraph/minigraph_cov.err"
     shell:
         """
         echo "reads_source={params.reads_source} inputs={input.fa}" > {log.stdout}
@@ -359,16 +359,16 @@ rule build_vg_index:
         qc="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
-        min="{truth_contig}/vg_cov/idx.shortread.withzip.min",
-        zip="{truth_contig}/vg_cov/idx.shortread.zipcodes",
+        gbz="{truth_contig}/vg/idx.giraffe.gbz",
+        min="{truth_contig}/vg/idx.shortread.withzip.min",
+        zip="{truth_contig}/vg/idx.shortread.zipcodes",
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/vg_cov/build_index.log",
-        stderr="logs/{truth_contig}/vg_cov/build_index.err"
+        stdout="logs/{truth_contig}/vg/build_index.log",
+        stderr="logs/{truth_contig}/vg/build_index.err"
     shell:
-        "vg autoindex --workflow giraffe -g {input.gfa} -p {wildcards.truth_contig}/vg_cov/idx"
+        "vg autoindex --workflow giraffe -g {input.gfa} -p {wildcards.truth_contig}/vg/idx"
         " > {log.stdout} 2> {log.stderr}"
 
 
@@ -377,17 +377,17 @@ rule vg_giraffe_cov:
     input:
         r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
         r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
-        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
-        min="{truth_contig}/vg_cov/idx.shortread.withzip.min",
-        zip="{truth_contig}/vg_cov/idx.shortread.zipcodes",
+        gbz="{truth_contig}/vg/idx.giraffe.gbz",
+        min="{truth_contig}/vg/idx.shortread.withzip.min",
+        zip="{truth_contig}/vg/idx.shortread.zipcodes",
     output:
-        "{truth_contig}/vg_cov/aligned.gaf"
+        "{truth_contig}/vg/aligned.gaf"
     conda:
         "../envs/environment.yaml"
     threads: 4
     log:
-        stdout="logs/{truth_contig}/vg_cov/giraffe.log",
-        stderr="logs/{truth_contig}/vg_cov/giraffe.err"
+        stdout="logs/{truth_contig}/vg/giraffe.log",
+        stderr="logs/{truth_contig}/vg/giraffe.err"
     shell:
         "vg giraffe -Z {input.gbz} -m {input.min} -z {input.zip}"
         " -f {input.r1} -f {input.r2}"
@@ -403,16 +403,16 @@ rule tag_gfa_vg:
     SC:f is mean per-base depth (sum of aligned read lengths / node length).
     """
     input:
-        gaf="{truth_contig}/vg_cov/aligned.gaf",
-        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
+        gaf="{truth_contig}/vg/aligned.gaf",
+        gbz="{truth_contig}/vg/idx.giraffe.gbz",
         gfa="{truth_contig}/alfapang/alfapang.final.gfa",
     output:
-        "{truth_contig}/vg_cov/tagged.gfa"
+        "{truth_contig}/vg/tagged.gfa"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/vg_cov/tag_gfa.log",
-        stderr="logs/{truth_contig}/vg_cov/tag_gfa.err"
+        stdout="logs/{truth_contig}/vg/tag_gfa.log",
+        stderr="logs/{truth_contig}/vg/tag_gfa.err"
     script:
         "../scripts/tag_gfa_vg.py"
 
@@ -420,14 +420,14 @@ rule tag_gfa_vg:
 rule tag_gfa_minigraph:
     """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
     input:
-        "{truth_contig}/minigraph_cov/mapped.mg"
+        "{truth_contig}/minigraph/mapped.mg"
     output:
-        "{truth_contig}/minigraph_cov/tagged.gfa"
+        "{truth_contig}/minigraph/tagged.gfa"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/minigraph_cov/tag_gfa.log",
-        stderr="logs/{truth_contig}/minigraph_cov/tag_gfa.err"
+        stdout="logs/{truth_contig}/minigraph/tag_gfa.log",
+        stderr="logs/{truth_contig}/minigraph/tag_gfa.err"
     script:
         "../scripts/tag_gfa_mg.py"
 
@@ -459,12 +459,12 @@ rule trim_edges:
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt"
     output:
-        "{truth_contig}/minigraph_cov/trimmed.gfa"
+        "{truth_contig}/tagged/trimmed.gfa"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/minigraph_cov/trimmed.log",
-        stderr="logs/{truth_contig}/minigraph_cov/trimmed.err"
+        stdout="logs/{truth_contig}/tagged/trimmed.log",
+        stderr="logs/{truth_contig}/tagged/trimmed.err"
     params:
         level=2,
         node_depth=3,
@@ -479,12 +479,12 @@ rule trim_edges:
 rule sort_gfa:
     """Sort GFA lines into canonical H/S/L/P order, with S and L lines sorted by node name."""
     input:
-        "{truth_contig}/minigraph_cov/trimmed.gfa"
+        "{truth_contig}/tagged/trimmed.gfa"
     output:
-        protected("{truth_contig}/minigraph_cov/sorted.gfa")
+        protected("{truth_contig}/tagged/sorted.gfa")
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/minigraph_cov/sort.log"
+        "logs/{truth_contig}/tagged/sort.log"
     script:
-        "../scripts/sort_gfa.sh"     
+        "../scripts/sort_gfa.sh"
