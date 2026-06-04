@@ -49,6 +49,13 @@ def get_reads_input(wildcards):
     return f"{wildcards.truth_contig}/shred/truth.shred.fa"
 
 
+def get_tagged_gfa(wildcards):
+    """Route to vg_cov/tagged.gfa for real reads, minigraph_cov/tagged.gfa for simulated."""
+    if wildcards.truth_contig in config.get("cram_urls", {}):
+        return f"{wildcards.truth_contig}/vg_cov/tagged.gfa"
+    return f"{wildcards.truth_contig}/minigraph_cov/tagged.gfa"
+
+
 rule extract_herv_reference:
     """
     Extract the HERV-K(C4) body sequence from GRCh38 chr6 (C4AL insertion,
@@ -345,7 +352,72 @@ rule minigraph_cov:
         """
 
 
-rule tag_gfa:
+rule build_vg_index:
+    """Build vg giraffe index from the final pangenome GFA."""
+    input:
+        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
+        qc="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv="{truth_contig}/alfapang/herv_diagnostics.txt",
+    output:
+        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
+        min="{truth_contig}/vg_cov/idx.shortread.withzip.min",
+        zip="{truth_contig}/vg_cov/idx.shortread.zipcodes",
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/vg_cov/build_index.log",
+        stderr="logs/{truth_contig}/vg_cov/build_index.err"
+    shell:
+        "vg autoindex --workflow giraffe -g {input.gfa} -p {wildcards.truth_contig}/vg_cov/idx"
+        " > {log.stdout} 2> {log.stderr}"
+
+
+rule vg_giraffe_cov:
+    """Align real paired reads with vg giraffe; output GAF for downstream coverage tagging."""
+    input:
+        r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
+        r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
+        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
+        min="{truth_contig}/vg_cov/idx.shortread.withzip.min",
+        zip="{truth_contig}/vg_cov/idx.shortread.zipcodes",
+    output:
+        "{truth_contig}/vg_cov/aligned.gaf"
+    conda:
+        "../envs/environment.yaml"
+    threads: 4
+    log:
+        stdout="logs/{truth_contig}/vg_cov/giraffe.log",
+        stderr="logs/{truth_contig}/vg_cov/giraffe.err"
+    shell:
+        "vg giraffe -Z {input.gbz} -m {input.min} -z {input.zip}"
+        " -f {input.r1} -f {input.r2}"
+        " -o gaf -t {threads}"
+        " > {output} 2> {log.stderr}"
+
+
+rule tag_gfa_vg:
+    """Convert vg giraffe GAF alignments to a KC/SC/EC tagged GFA.
+
+    Builds a sequence-based mapping from vg's internal 32-bp-chopped node IDs back
+    to the original GFA node IDs, then aggregates read traversal depth per original node.
+    SC:f is mean per-base depth (sum of aligned read lengths / node length).
+    """
+    input:
+        gaf="{truth_contig}/vg_cov/aligned.gaf",
+        gbz="{truth_contig}/vg_cov/idx.giraffe.gbz",
+        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
+    output:
+        "{truth_contig}/vg_cov/tagged.gfa"
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/vg_cov/tag_gfa.log",
+        stderr="logs/{truth_contig}/vg_cov/tag_gfa.err"
+    script:
+        "../scripts/tag_gfa_vg.py"
+
+
+rule tag_gfa_minigraph:
     """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
     input:
         "{truth_contig}/minigraph_cov/mapped.mg"
@@ -357,7 +429,7 @@ rule tag_gfa:
         stdout="logs/{truth_contig}/minigraph_cov/tag_gfa.log",
         stderr="logs/{truth_contig}/minigraph_cov/tag_gfa.err"
     script:
-        "../scripts/tag_gfa_mg.py" 
+        "../scripts/tag_gfa_mg.py"
 
 
 def _parse_diagnostic_nodes(*diag_files):
@@ -383,7 +455,7 @@ rule trim_edges:
     resulting linear chains to reduce graph complexity.
     """
     input:
-        gfa="{truth_contig}/minigraph_cov/tagged.gfa",
+        gfa=get_tagged_gfa,
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt"
     output:
