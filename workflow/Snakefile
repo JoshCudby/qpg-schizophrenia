@@ -35,6 +35,7 @@ rule all:
         ),
 
 include: "rules/build_pangenome.smk"
+include: "rules/map_reads.smk"
 include: "rules/qubo.smk"
 include: "rules/evaluation.smk"
 
