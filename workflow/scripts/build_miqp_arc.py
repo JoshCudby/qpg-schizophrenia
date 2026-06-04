@@ -1,7 +1,6 @@
 import logging
 import numpy as np
 from itertools import product
-import sys
 import argparse
 import networkx as nx
 import gurobipy as gp
@@ -16,7 +15,7 @@ log = logging.getLogger("pipeline")
 def miqp_arc_from_graph(
     graph: nx.DiGraph,
     diagnostic_nodes: list[str],
-    reentry_penalty: float = 25.0,
+    reentry_penalty: float = 10.0,
 ) -> tuple:
     """Build a Gurobi MIQP model for diploid path-finding using an arc-flow formulation.
 
@@ -45,7 +44,7 @@ def miqp_arc_from_graph(
     nodes = list(graph.nodes)
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
-    T = int((total_weight + 1) / 2)
+    T = int((total_weight + 1)*1.1 / 2)
     END = 2 * V
     N = 2 * V + 1
 

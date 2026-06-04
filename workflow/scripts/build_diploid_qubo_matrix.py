@@ -37,7 +37,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
     nodes = list(graph.nodes)
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
-    T = int((total_weight + 1) / 2)
+    T = int((total_weight + 1)*1.1 / 2)
 
     traversal_penalty = 200
     graph_penalty     = 50
@@ -66,7 +66,7 @@ def qubo_matrix_from_graph(graph: nx.DiGraph,
         Q_graph_constraint[i, sigma, j, tau] = -1
     Q_graph_constraint[:, :, V, 0] = -1
     # Reduced penalty for leaving the end node to allow multi-contig paths
-    Q_graph_constraint[V, 0, :, :] = -0.5
+    Q_graph_constraint[V, 0, :, :] = -0.8
 
     Q_graph_constraint *= graph_penalty
 

@@ -1,21 +1,21 @@
 import logging
 import re
-
+import networkx as nx
 import numpy as np
 
 log = logging.getLogger(__name__)
 
 
 def _row_to_paths(row: np.ndarray, T: int, V: int,
-                   graph) -> list[list[tuple[int, str]]]:
+                   graph: nx.DiGraph) -> list[list[tuple[int, str]]]:
     """Convert a single flat binary solution vector into two haplotype paths."""
     nodes = list(graph.nodes)
-    # Re-insert zeros at positions pruned by build_diploid_qubo_matrix (virtual end-node, minus
-    # orientation). np.insert with a sequence treats all indices as positions in the original
-    # array, so this is equivalent to np.delete's bulk removal and order-independent.
+    # Re-insert zeros at positions pruned by build_diploid_qubo_matrix (virtual end-node,
+    # minus orientation).
     dead = [X * T * (V+1) * 2 + t * (V+1) * 2 + V * 2 + 1
             for X in range(2) for t in range(T)]
-    row = np.insert(row, dead, 0)
+    for dk in dead:
+        row = np.insert(row, dk, 0)
     sample_array = row.reshape((2, T, V+1, 2))
     paths = []
     for haplotype_array in [sample_array[0], sample_array[1]]:
@@ -30,7 +30,7 @@ def _row_to_paths(row: np.ndarray, T: int, V: int,
 
 
 def sample_list_to_paths(sample_list: np.ndarray, T: int, V: int,
-                          graph) -> list[list[tuple[int, str]]] | list[list[list[tuple[int, str]]]]:
+                          graph: nx.DiGraph) -> list[list[tuple[int, str]]] | list[list[list[tuple[int, str]]]]:
     """Convert a binary solution array into haplotype traversal paths.
 
     Restores the missing end_- variables (removed from the QUBO formulation) by
@@ -46,7 +46,7 @@ def sample_list_to_paths(sample_list: np.ndarray, T: int, V: int,
 
 
 def parse_mqlib_solution(mqlib_output: str, T: int, V: int,
-                          graph, offset: float) -> tuple[list, float]:
+                          graph: nx.DiGraph, offset: float) -> tuple[list, float]:
     """Parse an MQLib solver output file into paths and solution energy.
 
     Returns the two haplotype traversal paths and the total QUBO energy
@@ -61,7 +61,7 @@ def parse_mqlib_solution(mqlib_output: str, T: int, V: int,
 
 
 def parse_gurobi_solution(gurobi_output: str, T: int, V: int,
-                           graph, offset: float) -> tuple[list, float]:
+                           graph: nx.DiGraph, offset: float) -> tuple[list, float]:
     """Parse a Gurobi solver output file into paths and solution energy.
 
     Returns the two haplotype traversal paths and the total QUBO energy
@@ -75,12 +75,12 @@ def parse_gurobi_solution(gurobi_output: str, T: int, V: int,
     return sample_list_to_paths(solution, T, V, graph), energy
 
 
-def log_graph_breaks(paths: list[list[tuple[int, str]]], graph) -> None:
+def log_graph_breaks(paths: list[list[tuple[int, str]]], graph: nx.DiGraph) -> None:
     """Log any consecutive path steps that do not follow a valid graph edge."""
     for idx, path in enumerate(paths):
         for i in range(len(path) - 1):
             if path[i+1][1] != 'end' and (path[i][1], path[i+1][1]) not in graph.edges:
-                log.warning("Graph step %s in path %d at step %d not in graph edges",
+                log.info("Graph step %s in path %d at step %d not in graph edges",
                             (path[i][1], path[i+1][1]), idx, i)
 
 
@@ -95,7 +95,7 @@ def log_paths(paths: list[list[tuple[int, str]]]) -> None:
         log.info('%s  t=%3d  %s', f'{left:<{col_w}}', t1, n1)
 
 
-def log_visits(paths: list[list[tuple[int, str]]], graph) -> None:
+def log_visits(paths: list[list[tuple[int, str]]], graph: nx.DiGraph) -> None:
     """Log expected vs actual node visit counts across both haplotype paths."""
     visit_counts = {node: 0 for node in list(graph.nodes)}
     visit_counts['end'] = 0
@@ -109,7 +109,17 @@ def log_visits(paths: list[list[tuple[int, str]]], graph) -> None:
         node: visit_counts[node + '_+'] + visit_counts[node + '_-']
         for node in base_node_names
     }
-    log.info('Node &\tExpected &\tActual\\\\')
-    for node in sorted(base_node_names):
-        log.info('%s &\t%d &\t%d\\\\', node, graph.nodes[node + "_+"]["weight"], combined_visit_counts[node])
-    log.info('end &\t0 &\t %d', visit_counts["end"])
+    rows = [(node,
+             graph.nodes[node + "_+"]["weight"],
+             graph.nodes[node + "_+"].get("length", 0),
+             combined_visit_counts[node])
+            for node in sorted(base_node_names)]
+    rows.append(('end', 0, 0, visit_counts['end']))
+    col_w = max(len(node) for node, *_ in rows)
+    header = f"{'Node':<{col_w}}  {'Expected':>8}  {'Length':>8}  {'Actual':>6}  Match"
+    sep    = '-' * len(header)
+    log.info(header)
+    log.info(sep)
+    for node, expected, length, actual in rows:
+        match = 'OK' if actual == expected else f'DIFF {actual - expected:+d}'
+        log.info('%-*s  %8d  %8d  %6d  %s', col_w, node, expected, length, actual, match)

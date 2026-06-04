@@ -252,7 +252,10 @@ rule verify_herv_insertion:
 
 
 rule download_read_data:
-    """Stream the C4 locus from a remote CRAM file and write paired FASTQ files."""
+    """Stream C4 reads from a remote CRAM, realign against pangenome haplotypes,
+    and keep paired reads where either mate maps to any non-truth contig."""
+    input:
+        non_truth="{truth_contig}/aggregate/non_truth.fa",
     output:
         r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
         r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
@@ -265,18 +268,30 @@ rule download_read_data:
     threads: 4
     log:
         "logs/{truth_contig}/reads/download_read_data.log"
-    # TODO: using a fixed reference possibly means that reads are being homogenised to the reference.
-    # Discuss with jkb the best way to handle this.
     shell:
         """
         REF=$(realpath "{params.ref}")
+        NON_TRUTH=$(realpath "{input.non_truth}")
         R1="$PWD/{output.r1}"
         R2="$PWD/{output.r2}"
         LOG="$PWD/{log}"
-        cd {wildcards.truth_contig}/reads
+        TMPD=$(mktemp -d)
+        trap "rm -rf $TMPD" EXIT
+
+        # Step 1: decode CRAM with GRCh38 (required for CRAM format), extract C4 region
         samtools view -b -T "$REF" "{params.cram_url}" {params.region} 2>> "$LOG" \
           | samtools sort -n -@ {threads} 2>> "$LOG" \
           | samtools fastq \
+              -1 "$TMPD/r1.fq" \
+              -2 "$TMPD/r2.fq" \
+              -0 /dev/null -s /dev/null 2>> "$LOG"
+
+        # Step 2: realign against pangenome haplotypes; keep pairs where either mate maps
+        minimap2 -a -x sr --secondary=no -t {threads} \
+          "$NON_TRUTH" "$TMPD/r1.fq" "$TMPD/r2.fq" 2>> "$LOG" \
+          | samtools sort -n -@ {threads} 2>> "$LOG" \
+          | samtools fastq \
+              -F 12 \
               -1 "$R1" \
               -2 "$R2" \
               -0 /dev/null -s /dev/null 2>> "$LOG"
@@ -305,27 +320,60 @@ rule shred_truth:
 
 
 rule minigraph_cov:
-    """Map shredded truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
+    """Map truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
     input:
-        fa="{truth_contig}/shred/truth.shred.fa",
+        fa=get_reads_input,
         gfa="{truth_contig}/alfapang/alfapang.final.gfa",
         qc="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv="{truth_contig}/alfapang/herv_diagnostics.txt"
     output:
         "{truth_contig}/minigraph_cov/mapped.mg"
+    params:
+        reads_source=lambda wildcards: (
+            "cram" if wildcards.truth_contig in config.get("cram_urls", {})
+            else "shred"
+        ),
     conda:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
         stderr="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
     shell:
-        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.stderr}"
+        """
+        echo "reads_source={params.reads_source} inputs={input.fa}" > {log.stdout}
+        minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.stderr}
+        """
+
+
+rule patch_short_node_cov:
+    """Patch minigraph coverage for nodes too short to carry minimizer anchors.
+
+    With the default k=17, w=11, any node shorter than 27 bp gets zero minimizers
+    in minigraph's index and therefore dc=0 regardless of read depth.  This rule
+    replaces those zero values by counting reads that contain the node sequence as
+    an exact substring (forward or reverse complement).
+    """
+    input:
+        mg="{truth_contig}/minigraph_cov/mapped.mg",
+        fa=get_reads_input,
+    output:
+        "{truth_contig}/minigraph_cov/patched.mg"
+    params:
+        threshold=50,
+        min_len=15,
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/minigraph_cov/patch_short_node_cov.log",
+        stderr="logs/{truth_contig}/minigraph_cov/patch_short_node_cov.err"
+    script:
+        "../scripts/patch_short_node_cov.py"
 
 
 rule tag_gfa:
     """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
     input:
-        "{truth_contig}/minigraph_cov/mapped.mg"
+        "{truth_contig}/minigraph_cov/patched.mg"
     output:
         "{truth_contig}/minigraph_cov/tagged.gfa"
     conda:

@@ -98,7 +98,7 @@ def build_qubo_components(
         j, tau   = nodes.index(node2) // 2, nodes.index(node2) % 2
         local[i, sigma, j, tau] = -1
     local[:, :, V, 0] = -1        # any node may transition to the end node
-    local[V, 0, :, :] = -0.5      # reduced penalty for leaving end node
+    local[V, 0, :, :] = -0.8      # reduced penalty for leaving end node
     for X, t in product(range(2), range(T - 1)):
         Q_graph_raw[X, t, :, :, X, t + 1, :, :] += local
     offset_graph = 2 * (T - 1)    # one constant per (X, t) transition
