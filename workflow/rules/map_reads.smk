@@ -73,6 +73,7 @@ rule download_read_data:
               -1 "$TMPD/r1.fq" \
               -2 "$TMPD/r2.fq" \
               -0 /dev/null -s /dev/null 2>> "$LOG"
+        rm "{params.cram_url}.crai" 
 
         # Step 2: realign against pangenome haplotypes; keep pairs where either mate maps
         minimap2 -a -x sr --secondary=no -t {threads} \
