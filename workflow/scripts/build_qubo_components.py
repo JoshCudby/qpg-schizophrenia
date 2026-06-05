@@ -31,20 +31,18 @@ def build_qubo_components(
                   Diagnostic nodes are upweighted (×5) here as they affect the
                   structural weight, not the penalty scaling.
         A_time:   linear equality form of the traversal constraint, shape
-                  (2*T, 2*T*(V+1)*2). Each row encodes sum_{i,s} x_{X,t,i,s} = 1
+                  (2*T, 2*T*(2*V+1)). Each row encodes sum_{i,s} x_{X,t,i,s} = 1
                   for a specific (X, t) pair. Row ordering is X-major: row = X*T+t.
-                  Variable ordering matches the flattened (2,T,V+1,2) tensor,
-                  i.e. col = X'*T*(V+1)*2 + t'*(V+1)*2 + i*2 + sigma.
-                  The full pre-pruning variable space is used; dead columns
-                  (virtual-node reverse orientation) are not removed here.
+                  Column ordering matches the pruned variable space (virtual-node
+                  reverse orientation removed), consistent with the Q matrices.
         b_time:   right-hand side for A_time — a vector of ones, shape (2*T,).
         A_graph:  stacked quadratic hard constraints for valid edge traversal,
-                  shape (2, T-1, 2, T, V+1, 2, 2, T, V+1, 2). Each slice
-                  A_graph[X, t] encodes x^T A_{X,t} x = 1, asserting that
-                  exactly one valid edge is traversed at transition t->t+1 for
+                  shape (2*(T-1), 2*T*(2*V+1), 2*T*(2*V+1)). Each slice
+                  A_graph[k] encodes x^T A_k x = 1, asserting that exactly one
+                  valid edge is traversed at some transition t->t+1 for some
                   haplotype X. Valid transitions are: graph edges, any->(V,0),
                   and (V,0)->any (end node connects bidirectionally to all nodes).
-                  Uses the full pre-pruning variable space.
+                  Both matrix dimensions use the pruned variable space.
         b_graph:  right-hand side — a vector of ones, shape (2*(T-1),).
         offsets:  dict with keys 'time', 'graph', 'weight' — the constant energy
                   terms absorbed into each component.
@@ -54,15 +52,19 @@ def build_qubo_components(
     nodes = list(graph.nodes)
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data("weight")).values()) / 2)
-    T = int((total_weight + 1) / 2)
+    T = int((total_weight + 1)*1.1 / 2)
+
+    # Indices of the unused virtual-node reverse-orientation variables (V, sigma=1).
+    # Shared by _finalise (Q matrices) and the A-matrix pruning below.
+    del_idx = [np.ravel_multi_index((X, t, V, 1), dims=(2, T, V+1, 2))
+               for X in range(2) for t in range(T)]
 
     def _finalise(Q_raw: np.ndarray) -> np.ndarray:
         """Reshape, symmetrise, and prune unused virtual-node orientation."""
         Q = Q_raw.reshape((2 * T * (V + 1) * 2, 2 * T * (V + 1) * 2))
         Q = 0.5 * (Q + Q.T)
-        dead = [np.ravel_multi_index((t, V, 1), dims=(T, V + 1, 2)) for t in range(T)]
-        Q = np.delete(Q, dead, axis=0)
-        Q = np.delete(Q, dead, axis=1)
+        Q = np.delete(Q, del_idx, 0)
+        Q = np.delete(Q, del_idx, 1)
         return Q
 
     # ------------------------------------------------------------------ #
@@ -86,6 +88,7 @@ def build_qubo_components(
     for X, t in product(range(2), range(T)):
         A_time_linear[X, t, X, t, :, :] = 1
     A_time = A_time_linear.reshape(2 * T, 2 * T * (V + 1) * 2)
+    A_time = np.delete(A_time, del_idx, axis=1)
     b_time = np.ones(2 * T)
 
     # ------------------------------------------------------------------ #
@@ -121,6 +124,8 @@ def build_qubo_components(
     for X, t in product(range(2), range(T - 1)):
         A_graph[X, t, X, t, :, :, X, t + 1, :, :] = valid_transitions
     A_graph = A_graph.reshape(-1, 2*T*(V+1)*2, 2*T*(V+1)*2)
+    A_graph = np.delete(A_graph, del_idx, axis=1)
+    A_graph = np.delete(A_graph, del_idx, axis=2)
     b_graph = np.ones(2 * (T - 1))
 
     # ------------------------------------------------------------------ #
