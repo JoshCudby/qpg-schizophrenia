@@ -1,19 +1,21 @@
+import logging
 import numpy as np
 from itertools import product
-import sys
 import argparse
 import networkx as nx
 import gurobipy as gp
 from gurobipy import GRB
 
-
 from common.graph_utils import oriented_graph_with_copy_numbers
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def miqp_arc_from_graph(
     graph: nx.DiGraph,
     diagnostic_nodes: list[str],
-    reentry_penalty: float = 1.0,
+    reentry_penalty: float = 10.0,
 ) -> tuple:
     """Build a Gurobi MIQP model for diploid path-finding using an arc-flow formulation.
 
@@ -42,7 +44,7 @@ def miqp_arc_from_graph(
     nodes = list(graph.nodes)
     V = int(len(nodes) / 2)
     total_weight = int(sum(dict(graph.nodes.data('weight')).values()) / 2)
-    T = int((total_weight + 1) / 2)
+    T = int((total_weight + 1)*1.1 / 2)
     END = 2 * V
     N = 2 * V + 1
 
@@ -127,20 +129,19 @@ def miqp_arc_from_graph(
 def run(gfa_path: str, output_lp: str,
         coverage: float, diagnostic_nodes: list[str]) -> None:
     """Build and save the MIQP from a GFA graph."""
-    print('Building graph')
+    log.info("Building graph")
     oriented_graph = oriented_graph_with_copy_numbers(gfa_path, coverage)
-    print('Building MIQP data')
+    log.info("Building MIQP data")
     model, offset, T, V = miqp_arc_from_graph(oriented_graph, diagnostic_nodes)
 
-    print(f'Offset: {offset}')
-    print(f'T: {T}, V: {V}')
-
-    print('Saving Gurobi model')
+    log.info("Offset: %s, T: %d, V: %d", offset, T, V)
+    log.info("Saving Gurobi model to %s", output_lp)
     model.write(output_lp)
 
 
 def main():
     """Build a diploid MIQP formulation from a GFA pangenome graph."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Construct a MIQP for diploid path-finding from a GFA graph."
     )
@@ -156,8 +157,10 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")                         # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")                         # type: ignore[name-defined]
+    setup_logging(                                                    # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                            # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                            # type: ignore[name-defined]
+    )
     run(                                                              # type: ignore[name-defined]
         snakemake.input[0],                                          # type: ignore[name-defined]
         snakemake.output[0],                                         # type: ignore[name-defined]

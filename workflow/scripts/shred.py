@@ -1,6 +1,11 @@
+import logging
 import random
 import sys
 import argparse
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
@@ -36,7 +41,7 @@ def shred(name: str, seq: str, length: int, err: float, depth: int,
     rc_seq = reverse_complement(doubled_seq)
     num_reads = int((seq_len + length) / (length - kmer + 1) * depth)
 
-    print(f"shred {name}, length {seq_len} => {num_reads} reads", file=sys.stderr)
+    log.info("shred %s, length %d => %d reads", name, seq_len, num_reads)
 
     bases = list("ACGT")
 
@@ -105,6 +110,7 @@ def run(input_path: str, output_path: str, length: int, err: float,
 
 def main():
     """Shred a FASTA file into simulated short reads."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Generate simulated short reads from a FASTA file."
     )
@@ -125,16 +131,18 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    run(                                        # type: ignore[name-defined]
-        snakemake.input[0],                    # type: ignore[name-defined]
-        snakemake.output[0],                   # type: ignore[name-defined]
-        length=snakemake.params[1],            # type: ignore[name-defined]
-        err=snakemake.params[2],               # type: ignore[name-defined]
-        depth=snakemake.params[3],             # type: ignore[name-defined]
-        kmer=snakemake.params[4],              # type: ignore[name-defined]
-        seed=snakemake.params[0],              # type: ignore[name-defined]
+    setup_logging(                                       # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,               # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,               # type: ignore[name-defined]
+    )
+    run(                                                 # type: ignore[name-defined]
+        snakemake.input[0],                             # type: ignore[name-defined]
+        snakemake.output[0],                            # type: ignore[name-defined]
+        length=snakemake.params[1],                     # type: ignore[name-defined]
+        err=snakemake.params[2],                        # type: ignore[name-defined]
+        depth=snakemake.params[3],                      # type: ignore[name-defined]
+        kmer=snakemake.params[4],                       # type: ignore[name-defined]
+        seed=snakemake.params[0],                       # type: ignore[name-defined]
     )
 except NameError:
     main()

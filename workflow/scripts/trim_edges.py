@@ -1,6 +1,10 @@
-import sys
+import logging
 import re
 import argparse
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 _EDGE_RE = re.compile(r'^L\t(\S+)\t[+-]\t(\S+)\t[+-].*EC:i:(\d+)')
 _NODE_SC_RE = re.compile(r'SC:f:(\d+(?:\.\d+)?)')
@@ -126,8 +130,8 @@ def cull_zero_count_edges(
             if (ec == 0 and
                     route_in.get(n1, 0) and route_out.get(n1, 0) and
                     route_in.get(n2, 0) and route_out.get(n2, 0)):
-                print(f"Cull edge {n1} to {n2}", file=sys.stderr)
-                print(f"Edge: {e} {edge[e]}", file=sys.stderr)
+                log.warning("Cull edge %s to %s", n1, n2)
+                log.warning("Edge: %d %s", e, edge[e])
                 edge[e] = None
 
 
@@ -211,14 +215,14 @@ def cull_isolated_nodes(
             if not (all_in_ok and all_out_ok):
                 continue
 
-        print(f"Cull node {n}", file=sys.stderr)
+        log.warning("Cull node %s", n)
         for e in edge_in.get(n, []):
             if edge[e] is not None:
-                print(f"IN: {e} {edge[e]}", file=sys.stderr)
+                log.warning("IN: %d %s", e, edge[e])
             edge[e] = None
         for e in edge_out.get(n, []):
             if edge[e] is not None:
-                print(f"OUT {e} {edge[e]}", file=sys.stderr)
+                log.warning("OUT %d %s", e, edge[e])
             edge[e] = None
         node[n] = None
 
@@ -264,7 +268,7 @@ def merge_linear_chains(node: dict, edge: list, edge_in: dict, edge_out: dict,
             if not _L_PLUS_PLUS.match(edge[e_in]):
                 continue
 
-            print(f"Merge {n1} -> {n2}", file=sys.stderr)
+            log.info("Merge %s -> %s", n1, n2)
 
             n1_fields = node[n1].split('\t')
             n2_fields = node[n2].split('\t')
@@ -319,20 +323,20 @@ def merge_linear_chains(node: dict, edge: list, edge_in: dict, edge_out: dict,
 def run(gfa_path: str, output_path: str, level: int, min_node_depth: float,
         min_edge_depth: int, protected: set) -> None:
     """Trim and simplify a GFA graph, writing the result to output_path."""
-    print(f"level={level} min_node_depth={min_node_depth} min_edge_depth={min_edge_depth}",
-          file=sys.stderr)
-    print(f"protected nodes: {sorted(protected)}", file=sys.stderr)
+    log.info("level=%d min_node_depth=%s min_edge_depth=%d", level, min_node_depth, min_edge_depth)
+    log.info("protected nodes: %s", sorted(protected))
 
     with open(gfa_path, 'r') as f:
         lines = f.readlines()
     node, edge, edge_in, edge_out = parse_gfa(lines)
 
-    for n in sorted(node):
-        print(f"NODE\t{n}", file=sys.stderr)
-        for e in edge_in.get(n, []):
-            print(f"IN {e}\t{edge[e]}", file=sys.stderr)
-        for e in edge_out.get(n, []):
-            print(f"OUT {e}\t{edge[e]}", file=sys.stderr)
+    if log.isEnabledFor(logging.DEBUG):
+        for n in sorted(node):
+            log.debug("NODE\t%s", n)
+            for e in edge_in.get(n, []):
+                log.debug("IN %d\t%s", e, edge[e])
+            for e in edge_out.get(n, []):
+                log.debug("OUT %d\t%s", e, edge[e])
 
     route_in, route_out = count_valid_routes(
         node, edge, edge_in, edge_out, min_node_depth, min_edge_depth)
@@ -356,6 +360,7 @@ def run(gfa_path: str, output_path: str, level: int, min_node_depth: float,
 
 def main():
     """Trim and simplify a GFA graph by culling low-evidence edges and nodes."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Trim a GFA graph by culling low-evidence edges and isolated nodes."
     )
@@ -375,15 +380,17 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")            # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")            # type: ignore[name-defined]
-    run(                                                 # type: ignore[name-defined]
-        snakemake.input.gfa,                            # type: ignore[name-defined]
-        snakemake.output[0],                            # type: ignore[name-defined]
-        snakemake.params.level,                         # type: ignore[name-defined]
-        snakemake.params.node_depth,                    # type: ignore[name-defined]
-        snakemake.params.edge_depth,                    # type: ignore[name-defined]
-        set(snakemake.params.diagnostic_nodes),         # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    run(                                                         # type: ignore[name-defined]
+        snakemake.input.gfa,                                    # type: ignore[name-defined]
+        snakemake.output[0],                                    # type: ignore[name-defined]
+        snakemake.params.level,                                 # type: ignore[name-defined]
+        snakemake.params.node_depth,                            # type: ignore[name-defined]
+        snakemake.params.edge_depth,                            # type: ignore[name-defined]
+        set(snakemake.params.diagnostic_nodes),                 # type: ignore[name-defined]
     )
 except NameError:
     main()

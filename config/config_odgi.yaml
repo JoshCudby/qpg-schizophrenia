@@ -17,7 +17,7 @@ cram_urls:
   HG03453: ftp://ftp.sra.ebi.ac.uk/vol1/run/ERR398/ERR3989166/HG03453.final.cram
 
 haplotype_coverage:
-  30
+  22 # TODO: this Works better with vg. More robust fix?
 time_limits:
   [10, 60, 300, 3600]
 

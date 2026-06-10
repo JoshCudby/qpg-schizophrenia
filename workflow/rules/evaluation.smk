@@ -49,7 +49,7 @@ rule bwa_index_candidate:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.log",
-        stderr="logs/{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.log"
+        stderr="logs/{truth_contig}/bwa_index/{solver}/{solver}_{type}.{time_limit}.{number}.err"
     shell:
         "(cp {input} {output}; "
         "bwa index {output} > {log.stdout}) 2> {log.stderr}"        
@@ -201,6 +201,12 @@ rule summarize_evaluations:
             truth_number=[1, 2]
         ),
         classification="{truth_contig}/evaluate/classification.{solver}.txt",
+        energy=lambda wildcards: expand(
+            "{truth_contig}/{solver}/{solver}_energy.{time_limit}.txt",
+            truth_contig=wildcards.truth_contig,
+            solver=wildcards.solver,
+            time_limit=config["time_limits"],
+        ),
     output:
         report(
             "{truth_contig}/evaluate/summary.{solver}_{type}.txt",

@@ -33,8 +33,13 @@ rule all:
             truth_contig=config["truth_contigs"],
             solver=["mqlib", "gurobi", "gurobi_miqp"],
         ),
+        expand(
+            "{truth_contig}/qubo_matrix/qubo_components.npz",
+            truth_contig=config["truth_contigs"],
+        ),
 
 include: "rules/build_pangenome.smk"
+include: "rules/map_reads.smk"
 include: "rules/qubo.smk"
 include: "rules/evaluation.smk"
 

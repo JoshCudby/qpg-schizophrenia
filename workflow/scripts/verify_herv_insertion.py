@@ -10,17 +10,23 @@ Fail: no alignment meets the threshold
 Identity is computed as residue_matches / alignment_block_length (cols 10/11).
 """
 
+import logging
 import re
 import sys
+
+from common.logging_utils import setup_logging
 
 MIN_IDENTITY = 0.75
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    gaf_path = snakemake.input.gaf             # type: ignore[name-defined]
-    out_path  = snakemake.output.out           # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    gaf_path = snakemake.input.gaf                             # type: ignore[name-defined]
+    out_path  = snakemake.output.out                           # type: ignore[name-defined]
 except NameError:
+    setup_logging()
     import argparse
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("gaf", help="GAF file from minigraph")
@@ -28,6 +34,8 @@ except NameError:
     _args    = p.parse_args()
     gaf_path = _args.gaf
     out_path  = _args.out
+
+log = logging.getLogger("pipeline")
 
 
 def parse_nodes(path_field: str) -> list[str]:
@@ -44,15 +52,13 @@ with open(gaf_path) as fh:
             continue
         cols = line.split("\t")
         if len(cols) < 11:
-            print(f"WARNING: short GAF line skipped: {line}", file=sys.stderr)
+            log.warning("Short GAF line skipped: %s", line)
             continue
         residue_matches = int(cols[9])
         block_len       = int(cols[10])
         identity = residue_matches / block_len if block_len else 0.0
-        print(
-            f"query={cols[0]}  identity={identity:.4f}"
-            f"  ({residue_matches}/{block_len})  path={cols[5]}"
-        )
+        log.info("query=%s  identity=%.4f  (%d/%d)  path=%s",
+                 cols[0], identity, residue_matches, block_len, cols[5])
         if identity >= MIN_IDENTITY:
             aligned_nodes.extend(parse_nodes(cols[5]))
 
@@ -68,7 +74,7 @@ if unique_nodes:
 else:
     line_out = "fail\tHERV"
 
-print(line_out)
+log.info("%s", line_out)
 with open(out_path, "w") as fh:
     fh.write(line_out + "\n")
 

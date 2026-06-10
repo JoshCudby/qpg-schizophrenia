@@ -1,7 +1,12 @@
+import logging
 import sys
 import re
 import argparse
 import gfapy
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def reverse_complement(seq: str) -> str:
@@ -37,7 +42,7 @@ def convert_paths_to_seqs(gfa_path: str, paths_file: str,
                     else:
                         path.append(('end', 'X'))
                 paths.append(path)
-    print(paths)
+    log.debug("Parsed paths: %s", paths)
 
     path_sequences = []
     for path in paths:
@@ -59,7 +64,7 @@ def convert_paths_to_seqs(gfa_path: str, paths_file: str,
         if current_seq:
             contigs.append(current_seq)
         path_sequences.append(contigs)
-    print(path_sequences)
+    log.debug("Path sequences: %s", path_sequences)
 
     for path_idx, (contigs, out_path) in enumerate(zip(path_sequences, output_paths)):
         with open(out_path, 'w') as out_file:
@@ -70,6 +75,7 @@ def convert_paths_to_seqs(gfa_path: str, paths_file: str,
 
 def main():
     """Convert solver path files to FASTA sequences using a GFA graph."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Convert solver path representations into FASTA sequences."
     )
@@ -82,13 +88,15 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")                   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")                   # type: ignore[name-defined]
-    convert_paths_to_seqs(                                      # type: ignore[name-defined]
-        snakemake.input[0],                                    # type: ignore[name-defined]
-        snakemake.input[1],                                    # type: ignore[name-defined]
-        list(snakemake.output),                                # type: ignore[name-defined]
-        snakemake.params[0],                                   # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
+    convert_paths_to_seqs(                                       # type: ignore[name-defined]
+        snakemake.input[0],                                     # type: ignore[name-defined]
+        snakemake.input[1],                                     # type: ignore[name-defined]
+        list(snakemake.output),                                 # type: ignore[name-defined]
+        snakemake.params[0],                                    # type: ignore[name-defined]
     )
 except NameError:
     main()

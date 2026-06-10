@@ -23,11 +23,11 @@ def _parse_diagnostic_nodes(*diag_files):
 rule build_miqp:
     """Build a Gurobi LP-format MIQP model from the coverage-annotated GFA."""
     input:
-        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        gfa="{truth_contig}/tagged/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        lp="{truth_contig}/miqp/miqp_model.lp",
+        lp=protected("{truth_contig}/miqp/miqp_model.lp"),
     conda:
         "../envs/environment.yaml"
     log:
@@ -45,17 +45,17 @@ rule build_miqp:
 rule build_qubo_matrix:
     """Build the QUBO matrix (pickle) and MQLib text format from the coverage-annotated GFA."""
     input:
-        gfa="{truth_contig}/minigraph_cov/sorted.gfa",
+        gfa="{truth_contig}/tagged/sorted.gfa",
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        pickle="{truth_contig}/qubo_matrix/qubo_data.pkl",
-        mqlib="{truth_contig}/qubo_matrix/mqlib_input.txt"
+        pickle=protected("{truth_contig}/qubo_matrix/qubo_data.pkl"),
+        mqlib=protected("{truth_contig}/qubo_matrix/mqlib_input.txt")
     conda:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/qubo_matrix/qubo_matrix.log",
-        stder="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
+        stderr="logs/{truth_contig}/qubo_matrix/qubo_matrix.err"
     params:
         coverage=config["haplotype_coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
@@ -63,6 +63,29 @@ rule build_qubo_matrix:
         ),
     script:
         "../scripts/build_diploid_qubo_matrix.py"
+
+
+rule build_qubo_components:
+    """Build unscaled QUBO component matrices (npz) and metadata (json) from the coverage-annotated GFA."""
+    input:
+        gfa="{truth_contig}/tagged/sorted.gfa",
+        c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
+        herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
+    output:
+        npz=protected("{truth_contig}/qubo_matrix/components.npz"),
+        json=protected("{truth_contig}/qubo_matrix/components.json"),
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{truth_contig}/qubo_matrix/components.log",
+        stderr="logs/{truth_contig}/qubo_matrix/components.err",
+    params:
+        coverage=config["haplotype_coverage"],
+        diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
+            input.c4_diag, input.herv_diag
+        ),
+    script:
+        "../scripts/build_qubo_components.py"
 
 
 # TODO: multithread several runs and collect best answer(s)?
@@ -94,7 +117,7 @@ rule solve_gurobi:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi/gurobi_{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
+        stderr="logs/{truth_contig}/gurobi/gurobi_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
     resources:
@@ -114,7 +137,7 @@ rule solve_gurobi_miqp:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.err",
+        stderr="logs/{truth_contig}/gurobi_miqp/gurobi_miqp_{time_limit}.err",
     params:
         time_limit=lambda wildcards: wildcards.time_limit
     resources:
@@ -136,16 +159,40 @@ rule parse_solution:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/{solver}/{solver}_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt"
+        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
+        "{truth_contig}/{solver}/{solver}_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/{solver}/parse.{time_limit}.log",
-        stder="logs/{truth_contig}/{solver}/parse.{time_limit}.err"
+        stderr="logs/{truth_contig}/{solver}/parse.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:
         "../scripts/parse_solution.py"
+
+
+rule parse_solution_file:
+    """
+    Decode a file containing matrices of QUBO binary solution vectors, provided by an external source, 
+    into haplotype traversal paths for each sample.
+    """
+    input:
+        solutions="resources/best_states_{solver}.npz",
+        qubo_data=expand("{truth_contig}/qubo_matrix/components.json", truth_contig=config["truth_contigs"])
+    output:
+        paths=expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"]),
+        energies=expand("{truth_contig}/{{solver}}/{{solver}}_energy.0.txt", truth_contig=config["truth_contigs"])
+    conda:
+        "../envs/environment.yaml"
+    log:
+        stdout="logs/{solver}/parse_{solver}.0.log",
+        stderr="logs/{solver}/parse_{solver}.0.err"
+    params:
+        truth_contigs=config["truth_contigs"],
+        qubo_by_contig={tc: f"{tc}/qubo_matrix/components.json" for tc in config["truth_contigs"]}
+    script:
+        "../scripts/parse_solution_file.py"
 
 
 rule parse_miqp_solution:
@@ -154,12 +201,13 @@ rule parse_miqp_solution:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/gurobi_miqp/gurobi_miqp_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt"
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt",
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.log",
-        stder="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.err"
+        stderr="logs/{truth_contig}/gurobi_miqp/parse_miqp.{time_limit}.err"
     script:
         "../scripts/parse_miqp_solution.py"
 
@@ -171,7 +219,7 @@ rule paths_to_seqs:
     separate contigs to support multi-contig assemblies.
     """
     input:
-        "{truth_contig}/minigraph_cov/sorted.gfa",
+        "{truth_contig}/tagged/sorted.gfa",
         "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
     output:
         "{truth_contig}/{solver}/{solver}_seq.{time_limit}.0.fa",
@@ -180,7 +228,7 @@ rule paths_to_seqs:
         "../envs/environment.yaml"
     log:
         stdout="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.log",
-        stder="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.err"
+        stderr="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.err"
     params:
         solver=lambda wildcards: wildcards.solver
     script:

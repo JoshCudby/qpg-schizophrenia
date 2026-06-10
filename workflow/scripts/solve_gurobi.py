@@ -1,9 +1,13 @@
+import logging
 import gurobipy as gp
 from gurobipy import GRB
 import numpy as np
-import sys
 import pickle
 import argparse
+
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
 
 
 def solve_qubo(qubo_matrix: np.ndarray, offset: int, time_limit: int, output_path: str) -> None:
@@ -36,14 +40,14 @@ def load_and_solve(qubo_pkl: str, output_path: str, time_limit: int) -> None:
     offset = data['offset']
     T = data['T']
     V = data['V']
-    print(f'Offset: {offset}')
-    print(f'T: {T}')
-    print(f'V: {V}')
+    log.info("Offset: %s", offset)
+    log.info("T: %d, V: %d", T, V)
     solve_qubo(Q, offset, time_limit, output_path)
 
 
 def main():
     """Solve a QUBO problem from a pickle file using Gurobi."""
+    setup_logging()
     parser = argparse.ArgumentParser(
         description="Solve a QUBO minimization problem using Gurobi."
     )
@@ -56,12 +60,14 @@ def main():
 
 
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
-    load_and_solve(                             # type: ignore[name-defined]
-        snakemake.input[0],                    # type: ignore[name-defined]
-        snakemake.output[0],                   # type: ignore[name-defined]
-        time_limit=int(snakemake.params[0]),   # type: ignore[name-defined]
+    setup_logging(                                       # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,               # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,               # type: ignore[name-defined]
+    )
+    load_and_solve(                                      # type: ignore[name-defined]
+        snakemake.input[0],                             # type: ignore[name-defined]
+        snakemake.output[0],                            # type: ignore[name-defined]
+        time_limit=int(snakemake.params[0]),            # type: ignore[name-defined]
     )
 except NameError:
     main()

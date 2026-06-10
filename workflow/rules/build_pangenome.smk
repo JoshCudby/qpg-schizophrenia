@@ -69,7 +69,7 @@ checkpoint extract_contigs:
         stdout="logs/contigs/extract.log",
         stderr="logs/contigs/extract.err"
     script:
-        "../scripts/extract_contigs.py" 
+        "../scripts/extract_contigs.py"
 
 
 def aggregate_non_truth_input(wildcards):
@@ -190,8 +190,8 @@ rule verify_c4_diagnostics:
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/alfapang/c4_diagnostics.log",
-        "logs/{truth_contig}/alfapang/c4_diagnostics.err"
+        stdout="logs/{truth_contig}/alfapang/c4_diagnostics.log",
+        stderr="logs/{truth_contig}/alfapang/c4_diagnostics.err"
     params:
         reference=config["reference_short_name"]
     script:
@@ -226,156 +226,12 @@ rule verify_herv_insertion:
             "{truth_contig}/alfapang/herv_diagnostics.txt",
             caption="../report/herv_diagnostics.rst",
             category="QC",
-            subcategory="{truth_contig}",            
+            subcategory="{truth_contig}",
         )
     conda:
         "../envs/environment.yaml"
     log:
-        "logs/{truth_contig}/alfapang/verify_herv_insertion.log",
-        "logs/{truth_contig}/alfapang/verify_herv_insertion.err"
+        stdout="logs/{truth_contig}/alfapang/verify_herv_insertion.log",
+        stderr="logs/{truth_contig}/alfapang/verify_herv_insertion.err"
     script:
         "../scripts/verify_herv_insertion.py"
-
-
-rule download_read_data:
-    """Stream the C4 locus from a remote CRAM file and write paired FASTQ files."""
-    output:
-        r1="{truth_contig}/reads/{truth_contig}_c4_R1.fastq.gz",
-        r2="{truth_contig}/reads/{truth_contig}_c4_R2.fastq.gz",
-    params:
-        cram_url=lambda wildcards: config["cram_urls"][wildcards.truth_contig],
-        region=config["c4_region"],
-        ref="resources/chr6.fa",
-    conda:
-        "../envs/environment.yaml"
-    threads: 4
-    log:
-        "logs/{truth_contig}/reads/download_read_data.log"
-    # TODO: using a fixed reference possibly means that reads are being homogenised to the reference.
-    # Discuss with jkb the best way to handle this.
-    shell:
-        """
-        REF=$(realpath "{params.ref}")
-        R1="$PWD/{output.r1}"
-        R2="$PWD/{output.r2}"
-        LOG="$PWD/{log}"
-        cd {wildcards.truth_contig}/reads
-        samtools view -b -T "$REF" "{params.cram_url}" {params.region} 2>> "$LOG" \
-          | samtools sort -n -@ {threads} 2>> "$LOG" \
-          | samtools fastq \
-              -1 "$R1" \
-              -2 "$R2" \
-              -0 /dev/null -s /dev/null 2>> "$LOG"
-        """
-
-
-rule shred_truth:
-    """Simulate 300 bp short reads at 30× coverage from the truth contigs (no errors, seed=1)."""
-    input:
-        "{truth_contig}/aggregate/truth.fa"
-    output:
-        "{truth_contig}/shred/truth.shred.fa"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        stdout="logs/{truth_contig}/shred/shred.log",
-        stder="logs/{truth_contig}/shred/shred.err"
-    params:
-        seed=1,
-        length=300,
-        err=0,
-        depth=config["haplotype_coverage"],
-        kmer=14
-    script:
-        "../scripts/shred.py" 
-
-
-rule minigraph_cov:
-    """Map shredded truth reads to the graph with minigraph --cov to obtain per-node depth (dc:f tags)."""
-    input:
-        fa="{truth_contig}/shred/truth.shred.fa",
-        gfa="{truth_contig}/alfapang/alfapang.final.gfa",
-        qc="{truth_contig}/alfapang/c4_diagnostics.txt",
-        herv="{truth_contig}/alfapang/herv_diagnostics.txt"
-    output:
-        "{truth_contig}/minigraph_cov/mapped.mg"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        log="logs/{truth_contig}/minigraph_cov/minigraph_cov.log",
-        err="logs/{truth_contig}/minigraph_cov/minigraph_cov.err"
-    shell:
-        "minigraph -x sr --cov {input.gfa} {input.fa} > {output} 2> {log.err}"
-
-
-rule tag_gfa:
-    """Convert minigraph dc:f depth field to standard GFA KC/SC/EC coverage tags."""
-    input:
-        "{truth_contig}/minigraph_cov/mapped.mg"
-    output:
-        "{truth_contig}/minigraph_cov/tagged.gfa"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        stdout="logs/{truth_contig}/minigraph_cov/tag_gfa.log",
-        stderr="logs/{truth_contig}/minigraph_cov/tag_gfa.err"
-    script:
-        "../scripts/tag_gfa_mg.py" 
-
-
-def _parse_diagnostic_nodes(*diag_files):
-    """Return a deduplicated list of node IDs from c4/herv diagnostic txt files."""
-    seen = set()
-    nodes = []
-    for path in diag_files:
-        with open(path) as fh:
-            for line in fh:
-                for match in re.finditer(r"nodes=\[([^\]]+)\]", line):
-                    for raw in match.group(1).split(","):
-                        n = raw.strip().strip("'\"")
-                        if n and n not in seen:
-                            seen.add(n)
-                            nodes.append(n)
-    return nodes
-
-
-rule trim_edges:
-    """
-    Prune low-coverage edges (EC=0) and isolated nodes from the graph.
-    Diagnostic nodes (C4/HERV) are protected from removal. Also merges
-    resulting linear chains to reduce graph complexity.
-    """
-    input:
-        gfa="{truth_contig}/minigraph_cov/tagged.gfa",
-        c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
-        herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt"
-    output:
-        "{truth_contig}/minigraph_cov/trimmed.gfa"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        stdout="logs/{truth_contig}/minigraph_cov/trimmed.log",
-        stderr="logs/{truth_contig}/minigraph_cov/trimmed.err"
-    params:
-        level=2,
-        node_depth=3,
-        edge_depth=1,
-        diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
-            input.c4_diag, input.herv_diag
-        ),
-    script:
-        "../scripts/trim_edges.py"     
-
-
-rule sort_gfa:
-    """Sort GFA lines into canonical H/S/L/P order, with S and L lines sorted by node name."""
-    input:
-        "{truth_contig}/minigraph_cov/trimmed.gfa"
-    output:
-        "{truth_contig}/minigraph_cov/sorted.gfa"
-    conda:
-        "../envs/environment.yaml"
-    log:
-        "logs/{truth_contig}/minigraph_cov/sort.log"
-    script:
-        "../scripts/sort_gfa.sh"     

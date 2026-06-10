@@ -1,4 +1,4 @@
 .snakemake/*
 .vscode/*
-results/qubo_data/*
-results/full_binary_optimisation_data/*
+results/*_data/*
+**/*.pyc

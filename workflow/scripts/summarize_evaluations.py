@@ -8,15 +8,22 @@ Output file contains:
      before cross pairs within each block.
 """
 
+import logging
 import re
-import sys
 from collections import defaultdict
 
+from common.logging_utils import setup_logging
+
+log = logging.getLogger("pipeline")
+
 try:
-    sys.stdout = open(snakemake.log[0], "w")   # type: ignore[name-defined]
-    sys.stderr = open(snakemake.log[1], "w")   # type: ignore[name-defined]
+    setup_logging(                                               # type: ignore[name-defined]
+        stdout_path=snakemake.log.stdout,                       # type: ignore[name-defined]
+        stderr_path=snakemake.log.stderr,                       # type: ignore[name-defined]
+    )
     eval_paths     = list(snakemake.input.evals)          # type: ignore[name-defined]
     class_path     = snakemake.input.classification       # type: ignore[name-defined]
+    energy_paths   = list(snakemake.input.energy)         # type: ignore[name-defined]
     out_path       = snakemake.output[0]                  # type: ignore[name-defined]
     truth_contig   = snakemake.wildcards.truth_contig     # type: ignore[name-defined]
     solver         = snakemake.wildcards.solver           # type: ignore[name-defined]
@@ -29,6 +36,7 @@ except NameError:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--evals",          nargs="+", required=True)
     p.add_argument("--classification", required=True)
+    p.add_argument("--energy",         nargs="+", default=[])
     p.add_argument("--out",            required=True)
     p.add_argument("--truth-contig",   required=True)
     p.add_argument("--solver",         required=True)
@@ -37,6 +45,7 @@ except NameError:
     _args        = p.parse_args()
     eval_paths   = _args.evals
     class_path   = _args.classification
+    energy_paths = _args.energy
     out_path     = _args.out
     truth_contig = _args.truth_contig
     solver       = _args.solver
@@ -55,6 +64,16 @@ def read_lines(path: str) -> tuple[str | None, str]:
     data   = lines[1:] if header else lines
     return header, "\n".join(data)
 
+
+energy_filename_re = re.compile(r'_energy\.([^.]+)\.txt$')
+energy_by_time_limit: dict[str, float] = {}
+for f in energy_paths:
+    m = energy_filename_re.search(str(f))
+    if m:
+        try:
+            energy_by_time_limit[m.group(1)] = float(open(f).read().strip())
+        except (ValueError, OSError):
+            pass
 
 eval_filename_re = re.compile(r'_eval_[^.]+\.([^.]+)\.(\d+)\.[^.]+\.(\d+)\.txt$')
 evals_by_time_limit = defaultdict(dict)
@@ -80,7 +99,9 @@ for time_limit in sorted(evals_by_time_limit, key=lambda x: float(x)):
     header_line = (col_header + "\n") if col_header else ""
     matched = "\n".join(rows[k] for k in [(0, 1), (1, 2)] if k in rows)
     cross   = "\n".join(rows[k] for k in [(0, 2), (1, 1)] if k in rows)
-    blocks.append(f"{seq_type} {time_limit}\n{header_line}{matched}\n\n{cross}")
+    energy  = energy_by_time_limit.get(time_limit)
+    energy_str = f"  energy={energy:.4f}" if energy is not None else ""
+    blocks.append(f"{seq_type} {time_limit}{energy_str}\n{header_line}{matched}\n\n{cross}")
 
 
 classification_groups = defaultdict(lambda: dict(C4AL=0, C4AS=0, C4BL=0, C4BS=0, Tot=0, warn=[]))
