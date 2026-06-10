@@ -72,13 +72,13 @@ rule build_qubo_components:
         c4_diag="{truth_contig}/alfapang/c4_diagnostics.txt",
         herv_diag="{truth_contig}/alfapang/herv_diagnostics.txt",
     output:
-        npz=protected("{truth_contig}/qubo_matrix/qubo_components.npz"),
-        json=protected("{truth_contig}/qubo_matrix/qubo_components.json"),
+        npz=protected("{truth_contig}/qubo_matrix/components.npz"),
+        json=protected("{truth_contig}/qubo_matrix/components.json"),
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/qubo_matrix/qubo_components.log",
-        stderr="logs/{truth_contig}/qubo_matrix/qubo_components.err",
+        stdout="logs/{truth_contig}/qubo_matrix/components.log",
+        stderr="logs/{truth_contig}/qubo_matrix/components.err",
     params:
         coverage=config["haplotype_coverage"],
         diagnostic_nodes=lambda wildcards, input: _parse_diagnostic_nodes(
@@ -179,9 +179,10 @@ rule parse_solution_file:
     """
     input:
         solutions="resources/best_states_{solver}.npz",
-        qubo_data=expand("{truth_contig}/qubo_matrix/qubo_components.json", truth_contig=config["truth_contigs"])
+        qubo_data=expand("{truth_contig}/qubo_matrix/components.json", truth_contig=config["truth_contigs"])
     output:
-        expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"])
+        paths=expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"]),
+        energies=expand("{truth_contig}/{{solver}}/{{solver}}_energy.0.txt", truth_contig=config["truth_contigs"])
     conda:
         "../envs/environment.yaml"
     log:
@@ -189,7 +190,7 @@ rule parse_solution_file:
         stderr="logs/{solver}/parse_{solver}.0.err"
     params:
         truth_contigs=config["truth_contigs"],
-        qubo_by_contig={tc: f"resources/qubo_data/{tc}/components.json" for tc in config["truth_contigs"]}
+        qubo_by_contig={tc: f"{tc}/qubo_matrix/components.json" for tc in config["truth_contigs"]}
     script:
         "../scripts/parse_solution_file.py"
 

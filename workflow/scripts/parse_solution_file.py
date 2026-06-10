@@ -10,7 +10,8 @@ log = logging.getLogger("pipeline")
 
 
 def run(solutions_npz: str, qubo_by_contig: dict[str, str],
-        output_by_contig: dict[str, str]) -> None:
+        output_by_contig: dict[str, str],
+        energy_by_contig: dict[str, str]) -> None:
     """Parse an external npz of QUBO solution matrices and write per-sample haplotype paths."""
     solutions_data = np.load(solutions_npz)
     for contig in qubo_by_contig.keys():
@@ -35,6 +36,9 @@ def run(solutions_npz: str, qubo_by_contig: dict[str, str],
                     f.write(str(step) + ', ')
                 f.write('\n')
                 log.info("Path: %s", path)
+
+        with open(energy_by_contig[contig], 'w') as f:
+            f.write(f"{energy}\n")
 
         log.info("Energy: %s", energy)
         log_paths(paths)
@@ -61,15 +65,18 @@ def main():
                         help="contig=pkl pairs, e.g. HG00673=HG00673/qubo_matrix/qubo_data.pkl")
     parser.add_argument("--output", nargs="+", required=True, metavar="CONTIG=PATH",
                         help="contig=path pairs, e.g. HG00673=HG00673/solver/solver_parsed.0.txt")
+    parser.add_argument("--energy", nargs="+", required=True, metavar="CONTIG=PATH",
+                        help="contig=path pairs, e.g. HG00673=HG00673/solver/solver_energy.0.txt")
     args = parser.parse_args()
 
     qubo_by_contig   = _parse_kv(args.qubo_data)
     output_by_contig = _parse_kv(args.output)
+    energy_by_contig = _parse_kv(args.energy)
 
-    if qubo_by_contig.keys() != output_by_contig.keys():
-        parser.error("--qubo-data and --output must specify the same set of contigs")
+    if not (qubo_by_contig.keys() == output_by_contig.keys() == energy_by_contig.keys()):
+        parser.error("--qubo-data, --output, and --energy must specify the same set of contigs")
 
-    run(args.solutions, qubo_by_contig, output_by_contig)
+    run(args.solutions, qubo_by_contig, output_by_contig, energy_by_contig)
 
 
 try:
@@ -81,7 +88,8 @@ try:
     run(                                                         # type: ignore[name-defined]
         snakemake.input.solutions,                              # type: ignore[name-defined]
         snakemake.params.qubo_by_contig,                        # type: ignore[name-defined]
-        dict(zip(truth_contigs, snakemake.output)),             # type: ignore[name-defined]
+        dict(zip(truth_contigs, snakemake.output.paths)),       # type: ignore[name-defined]
+        dict(zip(truth_contigs, snakemake.output.energies)),    # type: ignore[name-defined]
     )
 except NameError:
     main()
