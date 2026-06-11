@@ -65,6 +65,7 @@ def read_lines(path: str) -> tuple[str | None, str]:
     return header, "\n".join(data)
 
 
+# Energy files: {solver}_energy.{time_limit}.txt — time_limit=0 for file-based solutions.
 energy_filename_re = re.compile(r'_energy\.([^.]+)\.txt$')
 energy_by_time_limit: dict[str, float] = {}
 for f in energy_paths:
@@ -75,18 +76,30 @@ for f in energy_paths:
         except (ValueError, OSError):
             pass
 
-eval_filename_re = re.compile(r'_eval_[^.]+\.([^.]+)\.(\d+)\.[^.]+\.(\d+)\.txt$')
-evals_by_time_limit = defaultdict(dict)
+# Eval files: {solver}_eval_{type}.{time_limit}.{solution_idx}.{path_num}.{tc}.{truth_num}.txt
+eval_filename_re = re.compile(r'_eval_[^.]+\.([^.]+)\.(\d+)\.(\d+)\.[^.]+\.(\d+)\.txt$')
+evals_by_time_sol = defaultdict(dict)
 for f in eval_paths:
     m = eval_filename_re.search(str(f))
     if m:
-        time_limit, path_num, truth_num = m.group(1), int(m.group(2)), int(m.group(3))
-        evals_by_time_limit[time_limit][(path_num, truth_num)] = str(f)
+        time_limit, sol_idx, path_num, truth_num = (
+            m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        )
+        evals_by_time_sol[(time_limit, sol_idx)][(path_num, truth_num)] = str(f)
+
+
+def _sort_key(ts):
+    """Sort (time_limit, solution_idx) with numeric time_limit ordering."""
+    tl, si = ts
+    try:
+        return (float(tl), si)
+    except ValueError:
+        return (float("inf"), si)
 
 
 blocks = []
-for time_limit in sorted(evals_by_time_limit, key=lambda x: float(x)):
-    group      = evals_by_time_limit[time_limit]
+for (time_limit, sol_idx) in sorted(evals_by_time_sol, key=_sort_key):
+    group      = evals_by_time_sol[(time_limit, sol_idx)]
     col_header = None
     rows       = {}
     for k in [(0, 1), (1, 2), (0, 2), (1, 1)]:
@@ -101,9 +114,17 @@ for time_limit in sorted(evals_by_time_limit, key=lambda x: float(x)):
     cross   = "\n".join(rows[k] for k in [(0, 2), (1, 1)] if k in rows)
     energy  = energy_by_time_limit.get(time_limit)
     energy_str = f"  energy={energy:.4f}" if energy is not None else ""
-    blocks.append(f"{seq_type} {time_limit}{energy_str}\n{header_line}{matched}\n\n{cross}")
+    blocks.append(
+        f"{seq_type} {time_limit} sol={sol_idx}{energy_str}\n{header_line}{matched}\n\n{cross}"
+    )
 
 
+# Classification: match names of the form {solver}_{type}.{time_limit}.{sol_idx}.
+# Extract (time_limit, sol_idx) dynamically so new solution indices are picked up
+# automatically without needing a hardcoded list.
+cls_name_re = re.compile(
+    r'^' + re.escape(f"{solver}_{seq_type}") + r'\.([^.]+)\.(\d+)\.'
+)
 classification_groups = defaultdict(lambda: dict(C4AL=0, C4AS=0, C4BL=0, C4BS=0, Tot=0, warn=[]))
 
 with open(class_path) as fh:
@@ -120,12 +141,8 @@ with open(class_path) as fh:
         if name.startswith(truth_contig + "."):
             key = truth_contig
         else:
-            key = next(
-                (f"{solver}_{seq_type}.{tl}"
-                 for tl in time_limits
-                 if name.startswith(f"{solver}_{seq_type}.{tl}.")),
-                None,
-            )
+            m = cls_name_re.match(name)
+            key = f"{solver}_{seq_type}.{m.group(1)}.{m.group(2)}" if m else None
         if key is None:
             continue
 
@@ -137,7 +154,11 @@ with open(class_path) as fh:
         group["Tot"]  += int(parts[6])
         group["warn"] += parts[7:]
 
-ordered_keys = [truth_contig] + [f"{solver}_{seq_type}.{tl}" for tl in time_limits]
+# Build ordered keys: truth first, then (time_limit, sol_idx) pairs in sort order.
+ordered_keys = [truth_contig] + [
+    f"{solver}_{seq_type}.{tl}.{si}"
+    for tl, si in sorted({(tl, si) for tl, si in evals_by_time_sol}, key=_sort_key)
+]
 col_headers  = ["Haplotype", "C4AL", "C4AS", "C4BL", "C4BS", "Tot", "warn"]
 cls_rows     = [col_headers]
 for key in ordered_keys:

@@ -152,14 +152,18 @@ rule parse_solution:
     Decode a QUBO binary solution vector (mqlib or gurobi) into haplotype
     traversal paths. Constrained to mqlib|gurobi to avoid clashing with
     parse_miqp_solution for the gurobi_miqp solver.
+    solution_idx is always 0 for regular solver runs (one solution per run).
+    time_limit is constrained to positive integers to avoid ambiguity with
+    the stage_file_parsed/stage_file_energy rules which use time_limit=0.
     """
     wildcard_constraints:
-        solver="mqlib|gurobi"
+        solver="mqlib|gurobi",
+        time_limit="[1-9][0-9]*"
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/{solver}/{solver}_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
+        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.0.txt",
         "{truth_contig}/{solver}/{solver}_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
@@ -172,22 +176,24 @@ rule parse_solution:
         "../scripts/parse_solution.py"
 
 
-rule parse_solution_file:
+checkpoint parse_solution_file:
     """
-    Decode a file containing matrices of QUBO binary solution vectors, provided by an external source, 
-    into haplotype traversal paths for each sample.
+    Decode a file containing matrices of QUBO binary solution vectors, provided
+    by an external source, into haplotype traversal paths for each sample.
+    Writes {contig}_{sol_idx}_paths.txt and {contig}_energy.txt for each contig
+    into the output directory. The number of solutions per contig is determined
+    at runtime from the NPZ file.
     """
     input:
         solutions="resources/best_states_{solver}.npz",
         qubo_data=expand("{truth_contig}/qubo_matrix/components.json", truth_contig=config["truth_contigs"])
     output:
-        paths=expand("{truth_contig}/{{solver}}/{{solver}}_parsed.0.txt", truth_contig=config["truth_contigs"]),
-        energies=expand("{truth_contig}/{{solver}}/{{solver}}_energy.0.txt", truth_contig=config["truth_contigs"])
+        outdir=directory("{solver}/file_parsed/")
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{solver}/parse_{solver}.0.log",
-        stderr="logs/{solver}/parse_{solver}.0.err"
+        stdout="logs/{solver}/parse_{solver}.file.log",
+        stderr="logs/{solver}/parse_{solver}.file.err"
     params:
         truth_contigs=config["truth_contigs"],
         qubo_by_contig={tc: f"{tc}/qubo_matrix/components.json" for tc in config["truth_contigs"]}
@@ -195,13 +201,46 @@ rule parse_solution_file:
         "../scripts/parse_solution_file.py"
 
 
+rule stage_file_parsed:
+    """
+    Copy one solution's paths file from the checkpoint directory into the
+    standard per-contig location (time_limit=0).
+    """
+    input:
+        "{solver}/file_parsed/{truth_contig}_{solution_idx}_paths.txt"
+    output:
+        "{truth_contig}/{solver}/{solver}_parsed.0.{solution_idx}.txt"
+    shell:
+        "cp {input} {output}"
+
+
+rule stage_file_energy:
+    """
+    Copy the shared energy file from the checkpoint directory into the standard
+    per-contig location (time_limit=0; energy is identical across all solution indices).
+    """
+    input:
+        "{solver}/file_parsed/{truth_contig}_energy.txt"
+    output:
+        "{truth_contig}/{solver}/{solver}_energy.0.txt"
+    shell:
+        "cp {input} {output}"
+
+
 rule parse_miqp_solution:
-    """Decode a Gurobi MIQP arc-flow solution into haplotype traversal paths."""
+    """
+    Decode a Gurobi MIQP arc-flow solution into haplotype traversal paths.
+    solution_idx is always 0 for regular solver runs (one solution per run).
+    time_limit constrained to positive integers to avoid ambiguity with
+    stage_file_energy (time_limit=0).
+    """
+    wildcard_constraints:
+        time_limit="[1-9][0-9]*"
     input:
         "{truth_contig}/qubo_matrix/qubo_data.pkl",
         "{truth_contig}/gurobi_miqp/gurobi_miqp_solution.{time_limit}.txt"
     output:
-        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.txt",
+        "{truth_contig}/gurobi_miqp/gurobi_miqp_parsed.{time_limit}.0.txt",
         "{truth_contig}/gurobi_miqp/gurobi_miqp_energy.{time_limit}.txt",
     conda:
         "../envs/environment.yaml"
@@ -217,19 +256,21 @@ rule paths_to_seqs:
     Reconstruct FASTA sequences for both haplotypes from solved traversal paths.
     Output is two FASTA files (one per haplotype); 'end' steps split a path into
     separate contigs to support multi-contig assemblies.
+    Both {time_limit} and {solution_idx} are embedded in the output filenames so
+    every (solver, time_limit, solution_idx) combination produces unique files.
     """
     input:
         "{truth_contig}/tagged/sorted.gfa",
-        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.txt",
+        "{truth_contig}/{solver}/{solver}_parsed.{time_limit}.{solution_idx}.txt",
     output:
-        "{truth_contig}/{solver}/{solver}_seq.{time_limit}.0.fa",
-        "{truth_contig}/{solver}/{solver}_seq.{time_limit}.1.fa"
+        "{truth_contig}/{solver}/{solver}_seq.{time_limit}.{solution_idx}.0.fa",
+        "{truth_contig}/{solver}/{solver}_seq.{time_limit}.{solution_idx}.1.fa"
     conda:
         "../envs/environment.yaml"
     log:
-        stdout="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.log",
-        stderr="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.err"
+        stdout="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.{solution_idx}.log",
+        stderr="logs/{truth_contig}/{solver}/paths2seqs.{time_limit}.{solution_idx}.err"
     params:
-        solver=lambda wildcards: wildcards.solver
+        sample_name=lambda wildcards: f"{wildcards.solver}.{wildcards.time_limit}.{wildcards.solution_idx}"
     script:
         "../scripts/paths2seqs.py"
